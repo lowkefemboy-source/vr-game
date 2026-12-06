@@ -1,0 +1,476 @@
+using System.Collections.Generic;
+using Fusion;
+using UnityEngine;
+using UnityEngine.XR;
+
+/// <summary>
+/// One player in a multiplayer room (Photon Fusion, shared mode). The owner copies their head, hands,
+/// fingers, fur colour and gorilla/monster role into the network; everyone else sees a gorilla or monster
+/// driven by them. The monster can tear other players' heads and arms off (pull, squeeze, punch or axe):
+/// the owner of the body decides what came off, everyone sees the gore, and the victim grows back.
+/// </summary>
+[DefaultExecutionOrder(100)]   // after ApeAvatar has posed the bones
+public class NetPlayer : NetworkBehaviour
+{
+    [Header("Synced (NetworkTransform on each)")]
+    public Transform head;
+    public Transform leftHand;
+    public Transform rightHand;
+
+    [Header("How the others see you")]
+    public Transform avatarRoot;
+    public ApeAvatar gorillaAvatar;
+    public ApeAvatar monsterAvatar;
+    public ApeFurColor fur;
+    public float monsterScale = 1.35f;
+
+    [Header("Losing parts")]
+    public Material deathMaterial;
+    public float respawnSeconds = 4f;
+    public float regrowSeconds = 15f;
+
+    [Networked] public NetworkBool IsMonster { get; set; }
+    [Networked] public Vector3 FurRgb { get; set; }
+    [Networked] public Vector3 LeftFingers { get; set; }
+    [Networked] public Vector3 RightFingers { get; set; }
+    [Networked] public NetworkBool HoldLeft { get; set; }
+    [Networked] public NetworkBool HoldRight { get; set; }
+    /// <summary>Parts torn off: 1 head (dead), 2 left arm, 4 right arm.</summary>
+    [Networked] public byte Ripped { get; set; }
+    [Networked] public NetworkBool Crushed { get; set; }
+    [Networked] public PlayerRef RippedBy { get; set; }
+    [Networked] public byte RippedHand { get; set; }
+    [Networked] public TickTimer Regrow { get; set; }
+
+    public static readonly List<NetPlayer> All = new List<NetPlayer>();
+    public static NetPlayer Local { get; private set; }
+
+    // the owner's own rig
+    ApeLocomotion m_Loco;
+    PlayerRole m_Role;
+    ApeFurColor m_LocalFur;
+    HandGrabber m_LeftGrab, m_RightGrab;
+    ApeAvatar[] m_LocalAvatars;
+    GameObject m_Veil;
+    readonly float[] m_Damage = new float[3];
+
+    // what this machine shows
+    NetBodyPart[] m_Hit;
+    byte m_Shown, m_Predicted;
+    float m_PredictedAt;
+    int m_ShownMonster = -1;
+    Vector3 m_ShownFur = new Vector3(-1f, -1f, -1f);
+
+    public override void Spawned()
+    {
+        All.Add(this);
+        if (HasStateAuthority)
+        {
+            Local = this;
+            m_Loco = FindAnyObjectByType<ApeLocomotion>();
+            m_Role = PlayerRole.Local;
+            if (m_Loco)
+            {
+                m_LocalFur = m_Loco.GetComponent<ApeFurColor>();
+                m_LocalAvatars = m_Loco.GetComponents<ApeAvatar>();
+                foreach (var g in m_Loco.GetComponentsInChildren<HandGrabber>(true))
+                    if (g.node == XRNode.LeftHand) m_LeftGrab = g;
+                    else m_RightGrab = g;
+            }
+            if (avatarRoot) avatarRoot.gameObject.SetActive(false);    // you see your own body, not this copy
+            GorillaNPC.LocalRipped += OnLocalNpcRip;
+            GorillaNPC.LocalCrushed += OnLocalNpcCrush;
+            Copy();
+        }
+        else
+        {
+            m_Hit = new NetBodyPart[3];
+            for (int i = 0; i < 3; i++) m_Hit[i] = NetBodyPart.Create(this, 1 << i);
+        }
+    }
+
+    public override void Despawned(NetworkRunner runner, bool hasState)
+    {
+        All.Remove(this);
+        if (Local == this)
+        {
+            Local = null;
+            GorillaNPC.LocalRipped -= OnLocalNpcRip;
+            GorillaNPC.LocalCrushed -= OnLocalNpcCrush;
+            ApplyToLocalBody(0);                                       // leaving the room puts you back together
+        }
+        if (m_Hit != null)
+            foreach (var h in m_Hit)
+                if (h) Destroy(h.gameObject);
+    }
+
+    // ------------------------------------------------------------------ owner: send your body
+    public override void FixedUpdateNetwork()
+    {
+        if (!HasStateAuthority) return;
+        Copy();
+        if (Ripped != 0 && Regrow.Expired(Runner))
+        {
+            if ((Ripped & 1) != 0 && m_Loco) m_Loco.Teleport(m_Loco.SpawnPoint);
+            Ripped = 0;
+            Crushed = false;
+            Regrow = TickTimer.None;
+            System.Array.Clear(m_Damage, 0, m_Damage.Length);
+        }
+    }
+
+    void Copy()
+    {
+        if (!m_Loco) return;
+        if ((Ripped & 1) == 0)                                          // a dead body stays where it fell
+        {
+            head.SetPositionAndRotation(m_Loco.head.position, m_Loco.head.rotation);
+            leftHand.SetPositionAndRotation(m_Loco.leftHand.position, m_Loco.leftHand.rotation);
+            rightHand.SetPositionAndRotation(m_Loco.rightHand.position, m_Loco.rightHand.rotation);
+        }
+        IsMonster = m_Role && m_Role.isMonster;
+        if (m_LocalFur)
+        {
+            Color c = m_LocalFur.furColor;
+            FurRgb = new Vector3(c.r, c.g, c.b);
+        }
+        var av = LocalAvatar();
+        if (av)
+        {
+            LeftFingers = av.Fingers(true);
+            RightFingers = av.Fingers(false);
+        }
+        HoldLeft = m_LeftGrab && m_LeftGrab.HoldingGore;
+        HoldRight = m_RightGrab && m_RightGrab.HoldingGore;
+    }
+
+    ApeAvatar LocalAvatar()
+    {
+        if (m_LocalAvatars == null) return null;
+        foreach (var a in m_LocalAvatars)
+            if (a && a.enabled) return a;
+        return null;
+    }
+
+    // ------------------------------------------------------------------ everyone: show it
+    public override void Render()
+    {
+        if (!HasStateAuthority)
+        {
+            int m = IsMonster ? 1 : 0;
+            if (m != m_ShownMonster)
+            {
+                m_ShownMonster = m;
+                if (gorillaAvatar) gorillaAvatar.gameObject.SetActive(m == 0);
+                if (monsterAvatar) monsterAvatar.gameObject.SetActive(m == 1);
+                if (avatarRoot) avatarRoot.localScale = Vector3.one * (m == 1 ? monsterScale : 1f);
+            }
+            Vector3 f = FurRgb;
+            if (fur && f != m_ShownFur)
+            {
+                m_ShownFur = f;
+                fur.SetFurColor(new Color(f.x, f.y, f.z));
+            }
+            var av = Shown;
+            if (av)
+            {
+                av.remoteLeftFingers = LeftFingers;
+                av.remoteRightFingers = RightFingers;
+            }
+        }
+        if (m_Predicted != 0 && Time.time - m_PredictedAt > 3f)          // the owner never confirmed it
+        {
+            m_Predicted &= Ripped;
+            SetHidden((byte)(m_Shown | m_Predicted));
+        }
+        byte now = Ripped;
+        if (now != m_Shown) Show(now);
+    }
+
+    ApeAvatar Shown => m_ShownMonster == 1 ? monsterAvatar : gorillaAvatar;
+
+    void LateUpdate()
+    {
+        if (m_Hit == null || Object == null || !Object.IsValid) return;
+        var av = Shown;
+        if (!av || !av.Bone(0)) return;
+        float s = avatarRoot ? avatarRoot.lossyScale.x : 1f;
+        byte gone = (byte)(m_Shown | m_Predicted);
+        m_Hit[0].Place(head.position - head.forward * 0.03f * s, head.position, 0.15f * s, (gone & 1) == 0);
+        for (int k = 0; k < 2; k++)
+        {
+            Transform elbow = av.Bone(1 + 2 * k), wrist = av.Bone(2 + 2 * k);
+            Vector3 end = wrist.position + (wrist.position - elbow.position).normalized * 0.12f * s;
+            m_Hit[1 + k].Place(elbow.position, end, 0.085f * s, (gone & (2 << k)) == 0);
+        }
+    }
+
+    void Show(byte now)
+    {
+        byte added = (byte)(now & ~m_Shown);
+        m_Shown = now;
+        if (now == 0) m_Predicted = 0;
+        SetHidden((byte)(now | m_Predicted));
+        if (HasStateAuthority) ApplyToLocalBody(now);
+        for (int bit = 1; bit <= 4; bit <<= 1)
+            if ((added & bit) != 0 && (m_Predicted & bit) == 0)           // (whoever tore it off already saw it)
+                PartOff(bit, RippedBy, RippedHand, Crushed && bit == 1);
+    }
+
+    void SetHidden(byte gone)
+    {
+        if (gorillaAvatar) gorillaAvatar.hiddenParts = gone;
+        if (monsterAvatar) monsterAvatar.hiddenParts = gone;
+    }
+
+    // Your own body: missing arms can't climb or grab; no head and you're dead until you respawn.
+    void ApplyToLocalBody(byte gone)
+    {
+        if (m_LocalAvatars != null)
+            foreach (var a in m_LocalAvatars)
+                if (a) a.hiddenParts = gone;
+        bool dead = (gone & 1) != 0;
+        if (m_Loco)
+        {
+            m_Loco.frozen = dead;
+            m_Loco.leftDisabled = (gone & 2) != 0;
+            m_Loco.rightDisabled = (gone & 4) != 0;
+        }
+        if (m_LeftGrab) m_LeftGrab.enabled = !dead && (gone & 2) == 0;
+        if (m_RightGrab) m_RightGrab.enabled = !dead && (gone & 4) == 0;
+        Veil(dead);
+    }
+
+    void Veil(bool on)
+    {
+        if (on && !m_Veil && m_Loco && deathMaterial)
+        {
+            m_Veil = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            m_Veil.name = "Death Veil";
+            Destroy(m_Veil.GetComponent<Collider>());
+            m_Veil.transform.SetParent(m_Loco.head, false);
+            m_Veil.transform.localPosition = new Vector3(0f, 0f, 0.1f);
+            m_Veil.transform.localScale = new Vector3(0.6f, 0.6f, 1f);
+            var r = m_Veil.GetComponent<MeshRenderer>();
+            r.sharedMaterial = deathMaterial;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+        if (m_Veil) m_Veil.SetActive(on);
+    }
+
+    // The part comes off here: blood and sounds, and the torn-off piece goes into the ripper's hand.
+    void PartOff(int bit, PlayerRef by, int hand, bool crush)
+    {
+        var npc = GorillaNPC.Any;
+        if (!npc) return;
+        var av = HasStateAuthority ? LocalAvatar() : Shown;
+        float scale = IsMonster ? monsterScale : 1f;
+        Transform bone = av ? av.Bone(bit == 1 ? 0 : bit == 2 ? 5 : 6) : null;
+        Vector3 cut = bit == 1 || !bone ? head.position + Vector3.down * 0.1f * scale : bone.position;
+        Vector3 center = av && av.model ? av.model.position : cut + Vector3.down;
+        Vector3 outward = (cut - center).normalized;
+        Transform stump = bone ? bone.parent : null;
+        if (crush)
+        {
+            npc.PlayerCrushFx(head.position, stump);
+            return;
+        }
+        var piece = npc.MakeLoosePart(bit, cut, bone ? bone.rotation : head.rotation, scale);
+        npc.PlayerRipFx(cut, outward, bit == 1, stump, piece ? piece.transform : null);
+        if (!piece) return;
+        var ripper = Find(by);
+        if (hand < 2 && ripper && ripper == Local)
+        {
+            var g = hand == 0 ? ripper.m_LeftGrab : ripper.m_RightGrab;
+            if (g) g.ForceGrab(piece);
+        }
+        else if (hand < 2 && ripper)
+        {
+            FollowHand.Attach(piece, hand == 0 ? ripper.leftHand : ripper.rightHand,
+                () => ripper && ripper.Object && ripper.Object.IsValid && (hand == 0 ? (bool)ripper.HoldLeft : (bool)ripper.HoldRight));
+        }
+        else piece.linearVelocity = outward * 3f;
+    }
+
+    static NetPlayer Find(PlayerRef p)
+    {
+        foreach (var n in All)
+            if (n && n.Object && n.Object.IsValid && n.Object.StateAuthority == p) return n;
+        return null;
+    }
+
+    // ------------------------------------------------------------------ the monster hurting this player
+    /// <summary>The local monster tore this part off: show it here right away and tell the owner.</summary>
+    public void RequestRip(int bit, HandGrabber by, bool crush)
+    {
+        if (((Ripped | m_Predicted) & bit) != 0 || (Ripped & 1) != 0) return;
+        byte hand = (byte)(by && by.node == XRNode.RightHand ? 1 : 0);
+        m_Predicted |= (byte)bit;
+        m_PredictedAt = Time.time;
+        SetHidden((byte)(m_Shown | m_Predicted));
+        PartOff(bit, Runner.LocalPlayer, crush ? 255 : hand, crush);
+        RPC_Rip((byte)bit, hand, crush);
+    }
+
+    /// <summary>The local monster punched or bashed this part.</summary>
+    public void SendHit(int bit, float amount, Vector3 point, Vector3 dir, HandGrabber by)
+    {
+        if (((Ripped | m_Predicted) & bit) != 0) return;
+        RPC_Hit((byte)bit, amount, point, dir);
+    }
+
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_Rip(byte bit, byte hand, NetworkBool crush, RpcInfo info = default)
+    {
+        Rip(bit, hand, crush, info.Source);
+    }
+
+    [Rpc(RpcSources.All, RpcTargets.All)]
+    public void RPC_Hit(byte bit, float amount, Vector3 point, Vector3 dir, RpcInfo info = default)
+    {
+        if (GorillaNPC.Any) GorillaNPC.Any.HitEffect(point, dir, amount);
+        if (!HasStateAuthority) return;
+        int i = bit == 1 ? 0 : bit == 2 ? 1 : 2;
+        m_Damage[i] += amount;
+        if (m_Damage[i] < 100f) return;
+        m_Damage[i] = 0f;
+        Rip(bit, 255, false, info.Source);                               // punched clean off: it flies
+    }
+
+    void Rip(byte bit, byte hand, bool crush, PlayerRef by)
+    {
+        if ((Ripped & bit) != 0 || (Ripped & 1) != 0) return;            // already gone, or already dead
+        RippedBy = by;
+        RippedHand = hand;
+        Crushed = crush;
+        Ripped |= bit;
+        Regrow = TickTimer.CreateFromSeconds(Runner, (Ripped & 1) != 0 ? respawnSeconds : regrowSeconds);
+    }
+
+    // ------------------------------------------------------------------ the gore gorilla, shared
+    void OnLocalNpcRip(GorillaNPC npc, GorePart part)
+    {
+        if (!Object || !Object.IsValid) return;
+        byte hand = 255;
+        if (m_LeftGrab && m_LeftGrab.IsHolding(part.gameObject)) hand = 0;
+        else if (m_RightGrab && m_RightGrab.IsHolding(part.gameObject)) hand = 1;
+        RPC_NpcRip((byte)part.bit, hand);
+    }
+
+    void OnLocalNpcCrush(GorillaNPC npc, GorePart part)
+    {
+        if (Object && Object.IsValid) RPC_NpcCrush();
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.Proxies)]
+    public void RPC_NpcRip(byte bit, byte hand)
+    {
+        var npc = GorillaNPC.Any;
+        if (!npc) return;
+        Transform h = hand == 0 ? leftHand : hand == 1 ? rightHand : null;
+        npc.RemoteRip(bit, h, () => Object && Object.IsValid && (hand == 0 ? (bool)HoldLeft : (bool)HoldRight));
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.Proxies)]
+    public void RPC_NpcCrush()
+    {
+        if (GorillaNPC.Any) GorillaNPC.Any.RemoteCrush();
+    }
+}
+
+/// <summary>Another player's head or arm: the monster can grab and pull it, squeeze it, punch it or chop it off.</summary>
+public class NetBodyPart : MonoBehaviour
+{
+    public NetPlayer owner;
+    public int bit;                         // 1 head, 2 left arm, 4 right arm
+    public float ripDistance = 0.2f;        // metres the monster's hand must pull away...
+    public float ripHold = 0.3f;            // ...for this long
+    readonly List<HandGrabber> m_Holders = new List<HandGrabber>();
+    Collider m_Collider;
+    float m_Full, m_StartSpan;
+
+    public static NetBodyPart Create(NetPlayer owner, int bit)
+    {
+        var go = new GameObject(bit == 1 ? "Head Hitbox" : bit == 2 ? "Left Arm Hitbox" : "Right Arm Hitbox");
+        int layer = LayerMask.NameToLayer("Grabbable");
+        if (layer >= 0) go.layer = layer;
+        go.transform.SetParent(owner.transform, false);
+        var rb = go.AddComponent<Rigidbody>();
+        rb.isKinematic = true;
+        rb.useGravity = false;
+        var p = go.AddComponent<NetBodyPart>();
+        p.owner = owner;
+        p.bit = bit;
+        if (bit == 1) p.m_Collider = go.AddComponent<SphereCollider>();
+        else
+        {
+            var cap = go.AddComponent<CapsuleCollider>();
+            cap.direction = 2;
+            p.m_Collider = cap;
+        }
+        return p;
+    }
+
+    /// <summary>A sphere at a, or a capsule from a to b.</summary>
+    public void Place(Vector3 a, Vector3 b, float radius, bool on)
+    {
+        if (m_Collider.enabled != on) m_Collider.enabled = on;
+        if (!on) return;
+        if (m_Collider is SphereCollider s)
+        {
+            transform.position = a;
+            s.radius = radius;
+            return;
+        }
+        var cap = (CapsuleCollider)m_Collider;
+        Vector3 d = b - a;
+        transform.SetPositionAndRotation((a + b) * 0.5f, d.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(d) : Quaternion.identity);
+        cap.radius = radius;
+        cap.height = d.magnitude + radius * 2f;
+    }
+
+    public void AddHolder(HandGrabber g)
+    {
+        if (!m_Holders.Contains(g)) m_Holders.Add(g);
+        if (m_Holders.Count == 2) m_StartSpan = Span();
+    }
+
+    public void RemoveHolder(HandGrabber g)
+    {
+        m_Holders.Remove(g);
+        m_Full = 0f;
+    }
+
+    float Span() => Vector3.Distance(m_Holders[0].transform.position, m_Holders[1].transform.position);
+
+    /// <summary>The monster is pulling on it (metres, at normal size). True when it came off.</summary>
+    public bool Pull(HandGrabber by, float pull)
+    {
+        if (!owner) return false;
+        float t = Mathf.InverseLerp(0.04f, ripDistance, pull);
+        by.Buzz(0.05f + 0.55f * t * t);
+        if (bit == 1 && m_Holders.Count == 2 && m_StartSpan > 0.05f && Span() < m_StartSpan * 0.55f)   // squeezed
+        {
+            owner.RequestRip(1, by, true);
+            foreach (var h in m_Holders.ToArray())
+                if (h && h != by) h.Drop();
+            return true;
+        }
+        m_Full = t >= 1f ? m_Full + Time.deltaTime : 0f;
+        if (m_Full < ripHold) return false;
+        owner.RequestRip(bit, by, false);
+        return true;
+    }
+
+    public void Punch(HandGrabber by, Vector3 point, Vector3 velocity)
+    {
+        if (owner) owner.SendHit(bit, velocity.magnitude * 14f, point, velocity.normalized, by);
+    }
+
+    public void Chop(HandGrabber by, Vector3 point, Vector3 velocity, bool sharp, float speed)
+    {
+        if (!owner) return;
+        if (sharp) owner.RequestRip(bit, by, false);
+        else owner.SendHit(bit, speed * 10f, point, velocity.sqrMagnitude > 0.01f ? velocity.normalized : Vector3.down, by);
+    }
+}

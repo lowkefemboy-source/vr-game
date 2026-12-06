@@ -31,6 +31,12 @@ public class ApeAvatar : MonoBehaviour
 
     [Header("Fingers")]
     public bool readControllerButtons = true;
+    /// <summary>Another player's finger curls (thumb, pointer, grip), used when not reading controllers.</summary>
+    [System.NonSerialized] public Vector3 remoteLeftFingers, remoteRightFingers;
+    /// <summary>Ripped-off parts to hide: 1 head, 2 left arm, 4 right arm.</summary>
+    [System.NonSerialized] public int hiddenParts;
+    float m_RestScale = 1f;
+    Vector3 m_HeadScale = Vector3.one;
     [Tooltip("Finger bend at full grip, in degrees.")]
     public float fingerCurl = 70f;
     [Range(0f, 1f)] public float relaxedCurl = 0.12f;
@@ -93,6 +99,8 @@ public class ApeAvatar : MonoBehaviour
         m_EyeLocal = model.InverseTransformPoint(eyeMid);
         m_BodyYaw = restFrame;
 
+        m_RestScale = Mathf.Max(model.lossyScale.x, 1e-5f);
+        m_HeadScale = m_Head.localScale;
         m_Left = BuildArm("L", XRNode.LeftHand, -1f);
         m_Right = BuildArm("R", XRNode.RightHand, 1f);
         if (hideHeadForLocalPlayer) m_Head.localScale = Vector3.one * 0.001f;
@@ -189,9 +197,40 @@ public class ApeAvatar : MonoBehaviour
         model.position += eyeTarget - model.TransformPoint(m_EyeLocal);
 
         m_Head.rotation = head.rotation * m_HeadRel;
+        m_Head.localScale = hideHeadForLocalPlayer || (hiddenParts & 1) != 0 ? Vector3.one * 0.001f : m_HeadScale;
 
         PoseArm(m_Left, leftHand);
         PoseArm(m_Right, rightHand);
+        if ((hiddenParts & 2) != 0) Shrink(m_Left);
+        if ((hiddenParts & 4) != 0) Shrink(m_Right);
+    }
+
+    /// <summary>Curl of thumb, pointer and grip finger (0..1) on one hand, as shown right now.</summary>
+    public Vector3 Fingers(bool left)
+    {
+        var a = left ? m_Left : m_Right;
+        return a == null ? Vector3.zero : new Vector3(a.curl[0], a.curl[1], a.curl[2]);
+    }
+
+    /// <summary>A bone of this body: 0 head, 1/3 left/right elbow, 2/4 left/right wrist, 5/6 left/right shoulder.</summary>
+    public Transform Bone(int i)
+    {
+        if (!m_Ready) return null;
+        switch (i)
+        {
+            case 0: return m_Head;
+            case 1: return m_Left.lower;
+            case 2: return m_Left.hand;
+            case 3: return m_Right.lower;
+            case 4: return m_Right.hand;
+            case 5: return m_Left.upper;
+            default: return m_Right.upper;
+        }
+    }
+
+    static void Shrink(Arm arm)          // ripped off: the arm is gone
+    {
+        arm.upper.localScale = arm.lower.localScale = arm.hand.localScale = Vector3.one * 0.001f;
     }
 
     void PoseArm(Arm arm, Transform target)
@@ -215,15 +254,18 @@ public class ApeAvatar : MonoBehaviour
         Vector3 handPos = Vector3.Lerp(target.position, arm.holdPos, arm.holdBlend);
 
         // Two-bone IK that stretches the arm (length only) when the hand is far away.
+        // Bone lengths were measured at the size the model had then; the monster is scaled up since.
+        float grow = model.lossyScale.x / m_RestScale;
+        float len1 = arm.len1 * grow, len2 = arm.len2 * grow;
         Vector3 S = arm.upper.position;
         Vector3 W = handPos - fingers * palmOffset * model.lossyScale.x;
         Vector3 toW = W - S;
         float d = toW.magnitude;
-        float k = Mathf.Clamp(d / Mathf.Max((arm.len1 + arm.len2) * 0.98f, 1e-4f), 1f, maxArmStretch);
-        float l1 = arm.len1 * k, l2 = arm.len2 * k;
+        float k = Mathf.Clamp(d / Mathf.Max((len1 + len2) * 0.98f, 1e-4f), 1f, maxArmStretch);
+        float l1 = len1 * k, l2 = len2 * k;
         float reach = Mathf.Clamp(d, 1e-4f, (l1 + l2) * 0.999f);
         Vector3 dir = d > 1e-5f ? toW / d : m_BodyYaw * Vector3.down;
-        Vector3 hint = arm.upper.position + m_BodyYaw * new Vector3(arm.side * 0.35f, -0.35f, -0.25f);
+        Vector3 hint = arm.upper.position + m_BodyYaw * new Vector3(arm.side * 0.35f, -0.35f, -0.25f) * grow;
         Vector3 toHint = Vector3.ProjectOnPlane(hint - S, dir);
         if (toHint.sqrMagnitude < 1e-6f) toHint = Vector3.ProjectOnPlane(m_BodyYaw * Vector3.back, dir);
         toHint.Normalize();
@@ -259,6 +301,13 @@ public class ApeAvatar : MonoBehaviour
                     (device.TryGetFeatureValue(CommonUsages.secondaryTouch, out bool bTouch) && bTouch))
                     thumb = 1f;
             }
+        }
+        else
+        {
+            Vector3 net = arm.side < 0f ? remoteLeftFingers : remoteRightFingers;   // another player's hand
+            thumb = net.x;
+            trigger = net.y;
+            grip = net.z;
         }
         float[] wanted = { thumb, trigger, grip };
         for (int i = 0; i < 3; i++)

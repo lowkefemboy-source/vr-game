@@ -16,8 +16,8 @@ developer mode on (SideQuest, or `adb install -r GorillaTest.apk`). It installs 
 - **Monster moves:** squeeze the head with both hands to crush it, punch hard, swing a fire axe at the neck or
   shoulder, or yank the head fast to pull the spine out with it.
 - **Right stick:** turn (snap, smooth or off).
-- **Computer at the spawn:** press its keys with your finger to set your fur colour, turning, monster or gorilla,
-  and the map.
+- **Computer at the spawn:** press its keys with your finger to join a room, set your fur colour, turning,
+  monster or gorilla, and the map.
 
 ## Maps
 
@@ -31,7 +31,11 @@ developer mode on (SideQuest, or `adb install -r GorillaTest.apk`). It installs 
   gorilla, the monster and the school are in `Ape_PlayerModel/`.
 - Rebuild the scenes, bake lighting and make the APK from the command line:
   `Unity.exe -batchmode -quit -projectPath . -buildTarget Android -executeMethod SchoolSetup.PreviewAndBuild`
-- Multiplayer (room codes and public rooms on the computer) is not built yet.
+- **Multiplayer** uses Photon Fusion 2 (shared mode): on the computer's ROOM page type a code and press ENTER,
+  or OPTION 1 for a public room. Other players show up as gorillas or monsters in their colours, and the monster
+  can tear their heads and arms off (pull, squeeze, punch or axe); you grow back after a few seconds.
+  The Photon SDK and App ID are not in this repo: import the Fusion 2.1 SDK from photonengine.com, then set your
+  App ID with `-executeMethod GorillaNetSetup.SetAppIdFromArgs -photonAppId YOUR-APP-ID`.
 
 ## Credits
 

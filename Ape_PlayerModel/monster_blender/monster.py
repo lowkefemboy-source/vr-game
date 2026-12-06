@@ -69,8 +69,73 @@ torso = np.clip(1 - (arm + fore + hand + fing + head), 0, 1)
 X, Y, Z = P[:, 0], P[:, 1], P[:, 2]
 D = np.zeros((n, 3))
 
-# arms: big shoulders, thick forearms
-D += N * (0.026 * arm + 0.036 * fore)[:, None]
+def gauss(x, c, w):
+    return np.exp(-((x - c) / w) ** 2)
+
+
+def frame(bname):
+    """Per vertex: how far along a bone (0 head .. 1 tail), the direction out from it, and how much that
+    direction faces the front / the top of the limb, plus the angle around it and the distance from it."""
+    b = bone(bname)
+    if not b:
+        return None
+    h, t = np.array(b[0]), np.array(b[1])
+    L = np.linalg.norm(t - h)
+    d = (t - h) / (L + 1e-9)
+    rel = P - h
+    u = rel @ d / (L + 1e-9)
+    perp = rel - np.outer(u * L, d)
+    rad = np.linalg.norm(perp, axis=1) + 1e-9
+    rh = perp / rad[:, None]
+
+    def square(v):
+        v = np.array(v, float)
+        v = v - d * np.dot(v, d)
+        k = np.linalg.norm(v)
+        return v / (k + 1e-9), k
+
+    front, _ = square((0.0, -1.0, 0.0))
+    top, k = square((0.0, 0.0, 1.0))
+    if k < 0.4:                                     # limb hangs down: "top" is its outside
+        top, _ = square((1.0 if d[0] >= 0 else -1.0, 0.0, 0.0))
+    side = np.cross(d, front)
+    cf, ct = rh @ front, rh @ top
+    return u, rh, cf, ct, np.arctan2(rh @ side, cf), rad
+
+
+# arms: sculpted muscle instead of plain tubes - a deltoid cap, biceps and triceps with a groove between
+# them, a bony elbow point, huge forearms that taper to a corded wrist, and thick heavy hands and fingers
+for s in ("L", "R"):
+    def side_w(pre, s=s):
+        return wsum(lambda nm: nm.endswith("." + s) and any(nm.startswith(p) for p in pre)) * soft
+    U, F, H = frame("upper_arm." + s), frame("forearm." + s), frame("hand." + s)
+    if U:
+        u, rh, cf, ct, ang, rad = U
+        print("ARM", s, "upper radius before %.3f" % np.median(rad[side_w(("upper_arm",)) > 0.8]), flush=True)
+        bulge = (0.024
+                 + 0.066 * gauss(u, 0.55, 0.22) * np.clip(cf, 0, 1) ** 1.5            # biceps
+                 + 0.058 * gauss(u, 0.45, 0.26) * np.clip(-cf, 0, 1) ** 1.5           # triceps
+                 + 0.062 * gauss(u, 0.10, 0.13) * (0.4 + 0.6 * np.clip(ct, 0, 1))     # deltoid cap
+                 - 0.016 * gauss(cf, 0.0, 0.25) * gauss(u, 0.5, 0.3)                 # groove between them
+                 + 0.034 * gauss(u, 0.98, 0.08) * np.clip(-cf, 0, 1) ** 2)            # bony elbow point
+        D += rh * (bulge * side_w(("upper_arm",)))[:, None]
+    if F:
+        u, rh, cf, ct, ang, rad = F
+        bulge = (0.046 * gauss(u, 0.28, 0.30)                                         # heavy forearm
+                 + 0.058 * gauss(u, 0.25, 0.22) * np.clip(ct, 0, 1) ** 1.2            # big muscle on top
+                 + 0.028 * gauss(u, 0.30, 0.25) * np.clip(-ct, 0, 1)                  # and underneath
+                 - 0.022 * smooth(0.7, 1.0, u)                                        # narrow wrist
+                 + 0.009 * np.clip(np.sin(6 * ang), 0, 1) ** 2 * smooth(0.55, 0.9, u))  # tendons
+        D += rh * (bulge * side_w(("forearm",)))[:, None]
+    if H:
+        u, rh, cf, ct, ang, rad = H
+        D += rh * (0.3 * rad * side_w(("hand",)))[:, None]                           # wider, thicker palm
+    for dg in ("thumb", "index", "middle"):
+        for seg in ("01", "02", "03"):
+            G = frame("%s_%s.%s" % (dg, seg, s))
+            wg = W.get("%s_%s.%s" % (dg, seg, s))
+            if G and wg is not None:
+                D += G[1] * (0.28 * G[5] * wg * soft)[:, None]                        # thicker fingers
 SL, SR = bone("upper_arm.L"), bone("upper_arm.R")
 for sh in (SL, SR):
     if sh:
@@ -213,7 +278,7 @@ for s, sh in (("L", SL), ("R", SR)):
         el = fa[0]
         p, nrm, _ = surface(el + Vector((0, 0.35, 0.05)), (0, -1, -0.1))
         if p:
-            spike(p - nrm * 0.01, nrm + Vector((0, 0.6, 0.1)), 0.09, 0.018)
+            spike(p - nrm * 0.014, nrm + Vector((0, 0.6, 0.1)), 0.15, 0.03, bend=(0, 0.35, -0.2))   # elbow blade
         for f in (0.3, 0.55, 0.8):                                  # quills along the forearm
             q = fa[0].lerp(fa[1], f)
             p, nrm, _ = surface(q + Vector((0, 0.35, 0.12)), (0, -1, -0.35))
@@ -228,7 +293,7 @@ for s in ("L", "R"):
         h, t = b
         d = (t - h).normalized()
         tip_pos = t + d * (t - h).length * 0.35
-        spike(tip_pos - d * 0.012, d + Vector((0, 0, -0.25)), 0.07, 0.013, bend=(0, 0, -0.4))
+        spike(tip_pos - d * 0.016, d + Vector((0, 0, -0.25)), 0.1, 0.018, bend=(0, 0, -0.5))
 # fangs from the existing teeth
 tv = np.where(np.isin(vmat, teeth_slots))[0]
 if len(tv) > 4:
@@ -403,7 +468,7 @@ if PREVIEW:
     sc.camera = cam
     sc.render.resolution_x, sc.render.resolution_y = 640, 800
     tiles = []
-    for k, (eye, tgt) in enumerate((((0.9, -2.3, 1.05), (0, 0, 0.72)), ((-1.6, 1.6, 1.25), (0, 0, 0.75)))):
+    for k, (eye, tgt) in enumerate((((1.3, -3.3, 1.1), (0, 0, 0.6)), ((-2.3, 2.3, 1.3), (0, 0, 0.6)))):
         cam.location = eye
         cam.rotation_euler = (Vector(tgt) - Vector(eye)).to_track_quat('-Z', 'Y').to_euler()
         p = os.path.join(os.path.dirname(PREVIEW), "monster_view%d.png" % k)

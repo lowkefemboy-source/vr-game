@@ -23,6 +23,7 @@ public class HandGrabber : MonoBehaviour
     ConfigurableJoint m_Joint;
     Rigidbody m_Held;
     GorePart m_HeldPart;
+    NetBodyPart m_NetPart;
     GoreWeapon m_Weapon;
     PlayerRole m_Role;
     Vector3 m_LocalPoint, m_HandLocal, m_LastPos, m_Velocity;
@@ -36,6 +37,31 @@ public class HandGrabber : MonoBehaviour
     public bool IsMonster => m_Role && m_Role.isMonster;
     public Vector3 Velocity => m_Velocity;
     public float Scale => transform.lossyScale.x;
+    /// <summary>Holding a torn-off body part or chunk (other players see it in your hand).</summary>
+    public bool HoldingGore => m_Held && !m_Static && m_Held.GetComponent<GoreImpact>() != null;
+    public bool IsHolding(GameObject go) => m_Held && m_Held.gameObject == go;
+
+    /// <summary>Put something in this hand right away (a head you just tore off another player).</summary>
+    public void ForceGrab(Rigidbody rb)
+    {
+        if (!rb || !enabled) return;
+        if (m_Held) Drop();
+        rb.position = transform.position + transform.forward * 0.05f * Scale;
+        rb.transform.position = rb.position;
+        m_Held = rb;
+        m_LocalPoint = m_HandLocal = rb.transform.InverseTransformPoint(transform.position);
+        foreach (var mine in rb.GetComponentsInChildren<Collider>())
+            foreach (var pc in m_PlayerColliders)
+                if (mine && pc) Physics.IgnoreCollision(mine, pc, true);
+        MakeJoint(true);
+        Buzz(1f);
+    }
+
+    void OnDisable()
+    {
+        if (m_Held) Drop();
+        m_WasDown = false;
+    }
 
     /// <summary>
     /// While holding something that won't come with you (a part that's still attached, or the live
@@ -94,7 +120,18 @@ public class HandGrabber : MonoBehaviour
         }
         if (m_Static)
         {
-            if ((transform.position - m_Held.transform.TransformPoint(m_HandLocal)).sqrMagnitude > 0.35f * 0.35f * Scale * Scale) Release();
+            float pull = (transform.position - m_Held.transform.TransformPoint(m_HandLocal)).magnitude;
+            if (m_NetPart)                                              // another player's head or arm
+            {
+                var net = m_NetPart;
+                if (IsMonster && net.Pull(this, pull / Scale))
+                {
+                    if (m_NetPart == net) Drop();                       // (unless the torn-off part is in this hand now)
+                }
+                else if (pull > (IsMonster ? 0.5f : 0.35f) * Scale) Release();
+                return;
+            }
+            if (pull > 0.35f * Scale) Release();
             else if (!m_Held.isKinematic) { m_Static = false; MakeJoint(true); }     // it died while you held it
             return;
         }
@@ -133,6 +170,14 @@ public class HandGrabber : MonoBehaviour
         int n = Physics.OverlapSphereNonAlloc(transform.position, grabRadius * Scale, m_Hits, grabLayers, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < n; i++)
         {
+            var net = m_Hits[i].GetComponent<NetBodyPart>();
+            if (net)
+            {
+                m_NextPunch = Time.time + 0.3f;
+                if (IsMonster) net.Punch(this, m_Hits[i].ClosestPoint(transform.position), m_Velocity / Scale);
+                Buzz(0.4f + Mathf.Clamp01(m_Velocity.magnitude / 8f));
+                return;
+            }
             var npc = m_Hits[i].GetComponentInParent<GorillaNPC>();
             if (!npc) continue;
             m_NextPunch = Time.time + 0.3f;
@@ -164,6 +209,8 @@ public class HandGrabber : MonoBehaviour
         if (!best) return;
         m_Held = best;
         m_HeldPart = best.GetComponent<GorePart>();
+        m_NetPart = best.GetComponent<NetBodyPart>();
+        if (m_NetPart) m_NetPart.AddHolder(this);
         m_Weapon = best.GetComponent<GoreWeapon>();
         if (m_Weapon) m_Weapon.wielder = this;
         m_LocalPoint = best.transform.InverseTransformPoint(bestPoint);
@@ -228,6 +275,8 @@ public class HandGrabber : MonoBehaviour
     void Clear()
     {
         if (m_HeldPart) m_HeldPart.RemoveHolder(this);
+        if (m_NetPart) m_NetPart.RemoveHolder(this);
+        m_NetPart = null;
         if (m_Weapon && m_Weapon.wielder == this) m_Weapon.wielder = null;
         m_Joint = null;
         m_Held = null;

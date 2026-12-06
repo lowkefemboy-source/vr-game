@@ -62,6 +62,7 @@ public class GorillaComputer : MonoBehaviour
                 else if (key.Length == 1 && m_Code.Length < 10) m_Code += key;
                 else if (key == "ENTER" && m_Code.Length > 0) Join(m_Code);
                 else if (key == "OPT1") Join(null);
+                else if (key == "OPT2" && GorillaNetwork.Instance) GorillaNetwork.Instance.Leave();
                 PlayerPrefs.SetString("roomCode", m_Code);
                 break;
             case Page.Color:
@@ -86,7 +87,11 @@ public class GorillaComputer : MonoBehaviour
             case Page.Map:
                 if (key == "OPT1") m_Map = 0;
                 else if (key == "OPT2") m_Map = 1;
-                else if (key == "ENTER" && Maps[m_Map] != SceneManager.GetActiveScene().name) SceneManager.LoadScene(Maps[m_Map]);
+                else if (key == "ENTER" && Maps[m_Map] != SceneManager.GetActiveScene().name)
+                {
+                    if (GorillaNetwork.Instance) GorillaNetwork.Instance.ChangeMap(Maps[m_Map]);   // same room, new map
+                    else SceneManager.LoadScene(Maps[m_Map]);
+                }
                 break;
         }
         PlayerPrefs.Save();
@@ -94,8 +99,17 @@ public class GorillaComputer : MonoBehaviour
 
     void Join(string code)
     {
-        // Multiplayer comes last: rooms are wired up once the network service is set up.
-        m_Status = code == null ? "PUBLIC: SOON" : "ROOM " + code + ": SOON";
+        if (GorillaNetwork.Instance) GorillaNetwork.Instance.Join(code);
+        else m_Status = "NO NETWORK";
+    }
+
+    // The room status changes on its own (connecting, players joining): keep the screen up to date.
+    void Update()
+    {
+        string status = GorillaNetwork.Instance ? GorillaNetwork.Instance.Status : m_Status;
+        if (status == m_Status) return;
+        m_Status = status;
+        if (m_Page == Page.Room) Redraw();
     }
 
     void ApplyColor()
@@ -115,7 +129,7 @@ public class GorillaComputer : MonoBehaviour
         {
             case Page.Room:
                 body = "ROOM CODE: " + (m_Code.Length > 0 ? m_Code : "_") + "\nSTATUS: " + m_Status +
-                       "\n\nTYPE A CODE, PRESS ENTER\nTO JOIN THAT ROOM.\nOPTION 1: JOIN PUBLIC";
+                       "\n\nTYPE A CODE, PRESS ENTER\nTO JOIN THAT ROOM.\nOPTION 1: JOIN PUBLIC\nOPTION 2: LEAVE";
                 break;
             case Page.Color:
                 string[] n = { "RED", "GREEN", "BLUE" };

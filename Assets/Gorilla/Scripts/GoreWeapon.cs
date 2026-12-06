@@ -24,6 +24,15 @@ public class GoreWeapon : MonoBehaviour
         float speed = Mathf.Max(v.magnitude, c.relativeVelocity.magnitude);
         if (speed < 1.2f) return;
         var cp = c.GetContact(0);
+        var net = c.collider.GetComponent<NetBodyPart>();
+        if (net)                                                        // another player
+        {
+            m_Next = Time.time + 0.2f;
+            bool sharp = blade && Vector3.Distance(cp.point, blade.position) < bladeReach && speed >= chopSpeed * wielder.Scale;
+            wielder.Buzz(0.3f + 0.7f * Mathf.Clamp01(speed / 6f));
+            if (wielder.IsMonster) net.Chop(wielder, cp.point, m_Body.linearVelocity, sharp, speed);
+            return;
+        }
         var part = c.rigidbody ? c.rigidbody.GetComponent<GorePart>() : null;
         var npc = part ? part.npc : c.collider.GetComponentInParent<GorillaNPC>();
         if (!npc) return;

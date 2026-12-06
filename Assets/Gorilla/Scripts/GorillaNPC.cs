@@ -49,8 +49,20 @@ public class GorillaNPC : MonoBehaviour
 
     public bool Dead { get; private set; }
 
+    /// <summary>The gore gorilla in this map (its blood, sounds and meat are also used when players get ripped).</summary>
+    public static GorillaNPC Any { get; private set; }
+    /// <summary>This player tore a part off / crushed the head here (multiplayer tells the others).</summary>
+    public static event System.Action<GorillaNPC, GorePart> LocalRipped, LocalCrushed;
+    bool m_Replicating;
+
+    void OnDestroy()
+    {
+        if (Any == this) Any = null;
+    }
+
     void Start()
     {
+        Any = this;
         int n = Mathf.Min(skinBones?.Length ?? 0, bodies?.Length ?? 0);
         m_PosOffset = new Vector3[n];
         m_RotOffset = new Quaternion[n];
@@ -114,18 +126,14 @@ public class GorillaNPC : MonoBehaviour
     // ------------------------------------------------------------------ ripping
     public void OnRip(GorePart part, Rigidbody body, float yank = 0f)
     {
+        if (!m_Replicating) LocalRipped?.Invoke(this, part);
         m_Removed |= part.bit;
         ShowVariant(m_Removed);
         Vector3 cut = part.transform.position;
         Vector3 outward = body ? (cut - body.worldCenterOfMass).normalized : Vector3.up;
         bool head = part.kind == GorePart.Kind.Head;
 
-        PlayAt(GoreSound.Crack, cut, 1f, head ? 0.8f : 0.9f);   // recorded snaps, pitched down to sound like bone
-        PlayAt(GoreSound.Crunch, cut, 0.7f, 0.85f, 0.02f);
-        PlayAt(GoreSound.Tear, cut, 0.9f);
-        PlayAt(GoreSound.Thud, cut, 0.55f, 0.7f);                // weight under the crack
-        PlayAt(GoreSound.Squelch, cut, 0.75f, 1f, 0.07f);
-        PlayAt(GoreSound.Squirt, cut, 0.6f, 0.9f, 0.15f);
+        RipSounds(cut, head);
         Mist(cut, outward);
         Chunks(part.gameObject.layer, cut, outward, head ? 9 : 6);
         if (head && (yank > 2.0f || Random.value < 0.35f)) AttachSpine(part, -outward);   // yanked hard: the spine comes with it
@@ -508,27 +516,14 @@ public class GorillaNPC : MonoBehaviour
     /// <summary>The monster squeezed (or smashed) the head until it burst.</summary>
     public void OnCrush(GorePart part, Rigidbody body)
     {
+        if (!m_Replicating) LocalCrushed?.Invoke(this, part);
         m_Removed |= part.bit;
         ShowVariant(m_Removed);
         Vector3 cut = part.transform.position;
         Vector3 center = part.pieceRenderer ? part.pieceRenderer.bounds.center : cut;
         Vector3 up = body ? (cut - body.worldCenterOfMass).normalized : Vector3.up;
         part.gameObject.SetActive(false);
-        PlayAt(GoreSound.Crunch, center, 1f, 0.75f);
-        PlayAt(GoreSound.Crack, center, 0.9f, 0.9f, 0.03f);
-        PlayAt(GoreSound.Crunch, center, 0.8f, 1.05f, 0.09f);
-        PlayAt(GoreSound.Squelch, center, 1f, 0.85f, 0.02f);
-        PlayAt(GoreSound.Splat, center, 0.9f, 1f, 0.12f);
-        PlayAt(GoreSound.Squirt, center, 0.7f, 0.9f, 0.2f);
-        Mist(center, up);
-        Mist(center, Random.onUnitSphere);
-        Chunks(part.gameObject.layer, center, up, 18);
-        for (int i = 0; i < 30; i++)                                       // the walls get painted
-        {
-            Vector3 d = Random.onUnitSphere;
-            if (Physics.Raycast(center, d, out var hit, 2.5f, bloodHitLayers, QueryTriggerInteraction.Ignore))
-                Splat(hit.point, hit.normal, Random.Range(0.8f, 2f), i % 8 == 0);
-        }
+        Burst(center, up, part.gameObject.layer);
         var stump = part.stumpPoints ?? new Transform[0];
         for (int i = 0; i < stump.Length; i++)
             if (stump[i]) Bleed(stump[i], stump[i].position, (up + Random.insideUnitSphere * 0.3f).normalized, 7f, true, i * 0.2f);
@@ -541,6 +536,114 @@ public class GorillaNPC : MonoBehaviour
             foreach (var p in GetComponentsInChildren<GorePart>()) p.GoLimp();
             StartCoroutine(DeathSpasms());
         }
+    }
+
+    void RipSounds(Vector3 cut, bool head)
+    {
+        PlayAt(GoreSound.Crack, cut, 1f, head ? 0.8f : 0.9f);   // recorded snaps, pitched down to sound like bone
+        PlayAt(GoreSound.Crunch, cut, 0.7f, 0.85f, 0.02f);
+        PlayAt(GoreSound.Tear, cut, 0.9f);
+        PlayAt(GoreSound.Thud, cut, 0.55f, 0.7f);                // weight under the crack
+        PlayAt(GoreSound.Squelch, cut, 0.75f, 1f, 0.07f);
+        PlayAt(GoreSound.Squirt, cut, 0.6f, 0.9f, 0.15f);
+    }
+
+    // A head bursting: crunches, mist, meat everywhere and the walls painted.
+    void Burst(Vector3 center, Vector3 up, int layer)
+    {
+        PlayAt(GoreSound.Crunch, center, 1f, 0.75f);
+        PlayAt(GoreSound.Crack, center, 0.9f, 0.9f, 0.03f);
+        PlayAt(GoreSound.Crunch, center, 0.8f, 1.05f, 0.09f);
+        PlayAt(GoreSound.Squelch, center, 1f, 0.85f, 0.02f);
+        PlayAt(GoreSound.Splat, center, 0.9f, 1f, 0.12f);
+        PlayAt(GoreSound.Squirt, center, 0.7f, 0.9f, 0.2f);
+        Mist(center, up);
+        Mist(center, Random.onUnitSphere);
+        Chunks(layer, center, up, 18);
+        for (int i = 0; i < 30; i++)
+        {
+            Vector3 d = Random.onUnitSphere;
+            if (Physics.Raycast(center, d, out var hit, 2.5f, bloodHitLayers, QueryTriggerInteraction.Ignore))
+                Splat(hit.point, hit.normal, Random.Range(0.8f, 2f), i % 8 == 0);
+        }
+    }
+
+    // ------------------------------------------------------------------ multiplayer
+    GorePart PartByBit(int bit)
+    {
+        if (m_Parts != null)
+            foreach (var p in m_Parts)
+                if (p && p.bit == bit) return p;
+        return null;
+    }
+
+    int MeatLayer => m_Parts != null && m_Parts.Length > 0 && m_Parts[0] ? m_Parts[0].gameObject.layer : gameObject.layer;
+
+    /// <summary>Another player tore this part off: it comes off here too, in their hand while they hold it.</summary>
+    public void RemoteRip(int bit, Transform hand, System.Func<bool> held)
+    {
+        var part = PartByBit(bit);
+        if (!part || !part.Attached) return;
+        m_Replicating = true;
+        part.Rip(0f);
+        m_Replicating = false;
+        var rb = part.GetComponent<Rigidbody>();
+        if (rb && hand) FollowHand.Attach(rb, hand, held);
+    }
+
+    /// <summary>Another player crushed this gorilla's head.</summary>
+    public void RemoteCrush()
+    {
+        var part = PartByBit(1);
+        if (!part || !part.Attached) return;
+        m_Replicating = true;
+        part.Crush();
+        m_Replicating = false;
+    }
+
+    /// <summary>A player's head or arm came off: the same sounds, blood and meat as when this gorilla loses one.</summary>
+    public void PlayerRipFx(Vector3 cut, Vector3 outward, bool head, Transform stump, Transform piece)
+    {
+        RipSounds(cut, head);
+        Mist(cut, outward);
+        Chunks(MeatLayer, cut, outward, head ? 9 : 6);
+        if (stump)
+        {
+            Bleed(stump, cut, outward, 5f, true);
+            StartCoroutine(SquirtSounds(stump, 5f, 0.4f));
+        }
+        if (piece) Bleed(piece, piece.position, -outward, 3f, false);
+        StartCoroutine(GrowPool(cut));
+    }
+
+    /// <summary>A player's head was crushed between the monster's hands.</summary>
+    public void PlayerCrushFx(Vector3 center, Transform stump)
+    {
+        Burst(center, Vector3.up, MeatLayer);
+        if (stump) Bleed(stump, center, Vector3.up, 6f, true);
+        StartCoroutine(GrowPool(center));
+    }
+
+    /// <summary>A loose copy of one of this gorilla's cut pieces (1 head, 2 left arm, 4 right arm): a player's torn-off part.</summary>
+    public Rigidbody MakeLoosePart(int bit, Vector3 position, Quaternion rotation, float scale)
+    {
+        var src = PartByBit(bit);
+        var mf = src && src.pieceRenderer ? src.pieceRenderer.GetComponent<MeshFilter>() : null;
+        if (!mf || !mf.sharedMesh) return null;
+        var go = new GameObject(src.name + " (torn off)") { layer = src.gameObject.layer };
+        go.transform.SetPositionAndRotation(position, rotation);
+        go.transform.localScale = src.pieceRenderer.transform.lossyScale * scale;
+        go.AddComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
+        go.AddComponent<MeshRenderer>().sharedMaterials = src.pieceRenderer.sharedMaterials;
+        go.AddComponent<BoxCollider>();
+        var rb = go.AddComponent<Rigidbody>();
+        rb.mass = bit == 1 ? 3f : 2.5f;
+        rb.angularDamping = 0.5f;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
+        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+        go.AddComponent<GoreImpact>().Setup(this, GoreSound.Thud, 1f, 1.1f, 1f);
+        Destroy(go, 90f);
+        return rb;
     }
 
     /// <summary>A fist hit the gorilla. Only the monster's punches do damage; others just thump it.</summary>
@@ -685,5 +788,49 @@ public class BloodSplatter : MonoBehaviour
             m_Next = Time.time + 0.04f;
             npc.Splat(m_Events[i].intersection, m_Events[i].normal);
         }
+    }
+}
+
+/// <summary>Keeps a torn-off piece in another player's hand while they hold it, then lets it fly.</summary>
+public class FollowHand : MonoBehaviour
+{
+    Transform m_Hand;
+    System.Func<bool> m_Held;
+    Rigidbody m_Body;
+    Quaternion m_Rot;
+    Vector3 m_Last, m_Velocity;
+    float m_Age;
+
+    public static void Attach(Rigidbody rb, Transform hand, System.Func<bool> held)
+    {
+        var f = rb.gameObject.AddComponent<FollowHand>();
+        f.m_Hand = hand;
+        f.m_Held = held;
+        f.m_Body = rb;
+        f.m_Rot = Quaternion.Inverse(hand.rotation) * rb.rotation;
+        f.m_Last = hand.position;
+        rb.isKinematic = true;
+    }
+
+    void LateUpdate()
+    {
+        m_Age += Time.deltaTime;
+        bool held = false;
+        try { held = m_Hand && m_Held != null && (m_Age < 0.6f || m_Held()); }   // grace while the hold flag arrives
+        catch (System.Exception) { }
+        if (!held || !m_Body)
+        {
+            if (m_Body)
+            {
+                m_Body.isKinematic = false;
+                m_Body.linearVelocity = Vector3.ClampMagnitude(m_Velocity, 9f);
+            }
+            Destroy(this);
+            return;
+        }
+        Vector3 p = m_Hand.position;
+        if (Time.deltaTime > 1e-4f) m_Velocity = Vector3.Lerp(m_Velocity, (p - m_Last) / Time.deltaTime, 0.5f);
+        m_Last = p;
+        transform.SetPositionAndRotation(p, m_Hand.rotation * m_Rot);
     }
 }

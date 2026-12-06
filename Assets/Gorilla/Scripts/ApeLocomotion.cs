@@ -52,6 +52,11 @@ public class ApeLocomotion : MonoBehaviour
 
     public bool LeftTouching { get; private set; }
     public bool RightTouching { get; private set; }
+    /// <summary>A ripped-off arm can't push or climb.</summary>
+    [System.NonSerialized] public bool leftDisabled, rightDisabled;
+    /// <summary>Dead (head ripped off): no moving until you respawn.</summary>
+    [System.NonSerialized] public bool frozen;
+    public Vector3 SpawnPoint { get; private set; }
 
     Rigidbody m_Body;
     Vector3 m_LastLeft, m_LastRight, m_LastHead, m_LastBodyPos;
@@ -86,10 +91,30 @@ public class ApeLocomotion : MonoBehaviour
         m_LastRight = HandTarget(rightController, rightHandOffset);
         m_LastHead = head.position;
         m_LastBodyPos = transform.position;
+        SpawnPoint = transform.position;
+    }
+
+    /// <summary>Move the whole player somewhere (respawn), hands and fling history included.</summary>
+    public void Teleport(Vector3 position)
+    {
+        Vector3 delta = position - transform.position;
+        transform.position = position;
+        m_Body.position = position;
+        m_Body.linearVelocity = Vector3.zero;
+        m_LastLeft += delta;
+        m_LastRight += delta;
+        m_LastHead += delta;
+        m_LastBodyPos = position;
+        m_VelocityCount = 0;
     }
 
     void FixedUpdate()
     {
+        if (frozen)
+        {
+            m_Body.linearVelocity = Vector3.zero;
+            return;
+        }
         m_Body.AddForce(Physics.gravity * gravityScale, ForceMode.Acceleration);
 
         // Ground friction: stop sliding once the body rests on something (not while jumping up).
@@ -121,8 +146,9 @@ public class ApeLocomotion : MonoBehaviour
         Vector3 targetLeft = HandTarget(leftController, leftHandOffset);
         Vector3 targetRight = HandTarget(rightController, rightHandOffset);
 
-        bool hitLeft = Sweep(m_LastLeft, targetLeft - m_LastLeft + sink, handRadius, out Vector3 contactLeft);
-        bool hitRight = Sweep(m_LastRight, targetRight - m_LastRight + sink, handRadius, out Vector3 contactRight);
+        Vector3 contactLeft = targetLeft, contactRight = targetRight;
+        bool hitLeft = !frozen && !leftDisabled && Sweep(m_LastLeft, targetLeft - m_LastLeft + sink, handRadius, out contactLeft);
+        bool hitRight = !frozen && !rightDisabled && Sweep(m_LastRight, targetRight - m_LastRight + sink, handRadius, out contactRight);
 
         // A stuck hand stays put, so the body moves opposite to the controller.
         Vector3 pushLeft = hitLeft ? (LeftTouching ? m_LastLeft : contactLeft) - targetLeft : Vector3.zero;
@@ -145,8 +171,8 @@ public class ApeLocomotion : MonoBehaviour
         // Where the hands end up after the body moved.
         targetLeft = HandTarget(leftController, leftHandOffset);
         targetRight = HandTarget(rightController, rightHandOffset);
-        LeftTouching = ResolveHand(ref m_LastLeft, targetLeft, sink);
-        RightTouching = ResolveHand(ref m_LastRight, targetRight, sink);
+        LeftTouching = !frozen && !leftDisabled ? ResolveHand(ref m_LastLeft, targetLeft, sink) : Free(ref m_LastLeft, targetLeft);
+        RightTouching = !frozen && !rightDisabled ? ResolveHand(ref m_LastRight, targetRight, sink) : Free(ref m_LastRight, targetRight);
         if (leftHand)
         {
             leftHand.position = m_LastLeft;
@@ -192,6 +218,12 @@ public class ApeLocomotion : MonoBehaviour
         Vector3 fromHead = p - head.position;
         if (fromHead.magnitude > maxArmLength) p = head.position + fromHead.normalized * maxArmLength;
         return p;
+    }
+
+    static bool Free(ref Vector3 last, Vector3 target)
+    {
+        last = target;
+        return false;
     }
 
     bool ResolveHand(ref Vector3 last, Vector3 target, Vector3 sink)

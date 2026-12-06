@@ -17,7 +17,7 @@ public static class GorillaSetup
     const int IgnoreRaycast = 2;
     const float ModelScale = 0.66f;      // gorilla size (1 = 1.25 m tall)
     static int s_FirstPersonLayer, s_MirrorLayer, s_GrabLayer;
-    static GameObject s_NpcPrefab, s_Axe, s_Computer;
+    static GameObject s_NpcPrefab, s_Axe, s_Computer, s_NetPlayer;
     const float NpcScale = 0.8f;
 
     [MenuItem("Tools/Gorilla/Rebuild Gorilla Player and Test Scene")]
@@ -37,6 +37,7 @@ public static class GorillaSetup
         BuildPlayer(Root + "/Model/Ape_PlayerModel_Quest.fbx", Root + "/GorillaPlayer_Quest.prefab");
         s_Axe = BuildAxe();
         s_Computer = BuildComputer();
+        s_NetPlayer = BuildNetPlayer();
         BuildForestScene(prefab, Root + "/GorillaForest.unity");
         BuildTestScene(prefab, Root + "/GorillaTest.unity");
         AssetDatabase.SaveAssets();
@@ -258,6 +259,83 @@ public static class GorillaSetup
         var prefab = PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
         Object.DestroyImmediate(root);
         return prefab;
+    }
+
+    // ------------------------------------------------------------------ multiplayer
+    /// <summary>How other players appear: synced head and hands driving a gorilla or monster avatar.</summary>
+    static GameObject BuildNetPlayer()
+    {
+        var gAsset = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Model/Ape_PlayerModel_Quest.fbx");
+        if (!gAsset) gAsset = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Model/Ape_PlayerModel.fbx");
+        var mAsset = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Model/Monster_PlayerModel.fbx");
+        var root = new GameObject("NetPlayer");
+        root.AddComponent<Fusion.NetworkObject>();
+        var np = root.AddComponent<NetPlayer>();
+        Transform Synced(string n)
+        {
+            var t = new GameObject(n).transform;
+            t.SetParent(root.transform, false);
+            t.gameObject.AddComponent<Fusion.NetworkTransform>();
+            return t;
+        }
+        np.head = Synced("Head");
+        np.leftHand = Synced("LeftHand");
+        np.rightHand = Synced("RightHand");
+        var avatar = new GameObject("Avatar").transform;
+        avatar.SetParent(root.transform, false);
+        np.avatarRoot = avatar;
+        ApeAvatar Body(GameObject asset, string n)
+        {
+            var go = AddModel(asset, n, avatar, 0);
+            var a = go.AddComponent<ApeAvatar>();
+            a.model = go.transform;
+            a.head = np.head;
+            a.leftHand = np.leftHand;
+            a.rightHand = np.rightHand;
+            a.hideHeadForLocalPlayer = false;
+            a.readControllerButtons = false;
+            a.maxArmStretch = 2f;
+            foreach (var smr in go.GetComponentsInChildren<SkinnedMeshRenderer>(true)) smr.updateWhenOffscreen = true;
+            return a;
+        }
+        np.gorillaAvatar = Body(gAsset, "GorillaModel");
+        if (mAsset)
+        {
+            np.monsterAvatar = Body(mAsset, "MonsterModel");
+            np.monsterAvatar.gameObject.SetActive(false);
+        }
+        var fur = root.AddComponent<ApeFurColor>();
+        var furRenderers = new System.Collections.Generic.List<Renderer>();
+        foreach (var r in np.gorillaAvatar.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            if (r.name.StartsWith("Ape_Body")) furRenderers.Add(r);
+        fur.apeRenderers = furRenderers.ToArray();
+        np.fur = fur;
+
+        string veilPath = MatDir + "DeathVeil.mat";
+        var veil = AssetDatabase.LoadAssetAtPath<Material>(veilPath);
+        if (!veil)
+        {
+            veil = new Material(Shader.Find("Sprites/Default"));
+            AssetDatabase.CreateAsset(veil, veilPath);
+        }
+        veil.color = new Color(0.35f, 0f, 0f, 0.9f);
+        EditorUtility.SetDirty(veil);
+        np.deathMaterial = veil;
+
+        var prefab = PrefabUtility.SaveAsPrefabAsset(root, Root + "/NetPlayer.prefab");
+        Object.DestroyImmediate(root);
+        // Fusion only spawns prefabs that are in its prefab table.
+        var util = System.Type.GetType("Fusion.Editor.NetworkProjectConfigUtilities, Fusion.Unity.Editor");
+        var rebuild = util?.GetMethod("RebuildPrefabTable", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+        if (rebuild != null) rebuild.Invoke(null, null);
+        else Debug.LogWarning("[GorillaSetup] could not rebuild the Fusion prefab table");
+        return prefab;
+    }
+
+    static void AddNetwork()
+    {
+        if (!s_NetPlayer) return;
+        new GameObject("Network").AddComponent<GorillaNetwork>().playerPrefab = s_NetPlayer.GetComponent<Fusion.NetworkObject>();
     }
 
     static GameObject AddModel(GameObject asset, string name, Transform parent, int layer)
@@ -521,6 +599,7 @@ public static class GorillaSetup
             player.transform.position = new Vector3(0f, 0.1f, 0f);
         }
         new GameObject("Horror Ambience").AddComponent<HorrorAmbience>();
+        AddNetwork();
         EditorSceneManager.SaveScene(scene, scenePath);
     }
 
@@ -544,6 +623,7 @@ public static class GorillaSetup
             player.transform.SetPositionAndRotation(pts.spawn + Vector3.up * 0.1f, Quaternion.LookRotation(Flat(pts.spawnLook - pts.spawn)));
         }
         new GameObject("Horror Ambience").AddComponent<HorrorAmbience>();
+        AddNetwork();
         EditorSceneManager.SaveScene(scene, scenePath);
         SchoolSetup.Bake();
         EditorSceneManager.SaveScene(scene, scenePath);
