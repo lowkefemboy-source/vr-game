@@ -562,7 +562,9 @@ public class NetPlayer : NetworkBehaviour
         if (npc)
         {
             npc.HitEffect(point, dir, amount);
-            var w = npc.Wound(NearestBone(HasStateAuthority ? LocalAvatar() : Shown, bit, point), point, -dir, amount);   // a real wound, stuck where it landed
+            var av = HasStateAuthority ? LocalAvatar() : Shown;
+            var skin = av && av.model ? av.model.GetComponentInChildren<SkinnedMeshRenderer>() : null;
+            var w = npc.Wound(NearestBone(av, bit, point), point, -dir, amount, skin);   // a real wound, on the skin where it landed
             if (w) m_Wounds.Add(w);
         }
         if (!HasStateAuthority) return;

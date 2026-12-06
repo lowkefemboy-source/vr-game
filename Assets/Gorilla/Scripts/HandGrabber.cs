@@ -203,7 +203,7 @@ public class HandGrabber : MonoBehaviour
             Vector3 p = m_Hits[i].ClosestPoint(transform.position);
             float d = (p - transform.position).sqrMagnitude + (rb.isKinematic ? 0.0004f : 0f);   // prefer what can move
             var spot = m_Hits[i].GetComponent<NpcGoreSpot>();
-            if (spot && spot.kind != NpcGoreSpot.Kind.Torso) d -= 0.0008f;                              // ...but an eye or the guts wins
+            if (spot) d -= spot.kind == NpcGoreSpot.Kind.Torso ? 0.0006f : 0.0012f;              // eyes/guts first, then the body beats the plain torso                              // ...but an eye or the guts wins
             if (d < bestDistance)
             {
                 bestDistance = d;

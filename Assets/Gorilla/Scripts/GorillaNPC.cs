@@ -1137,9 +1137,40 @@ public class GorillaNPC : MonoBehaviour
     /// bigger and deeper the harder the hit, bone showing through on a heavy one, a split gash on the worst,
     /// bleeding for a while and spattering the floor. Used for the gorilla and for players.
     /// </summary>
-    public GameObject Wound(Transform parent, Vector3 point, Vector3 normal, float amount)
+    static Mesh s_SkinBake;
+
+    /// <summary>The nearest point on a skinned body's visible surface, and which way the skin faces there.</summary>
+    public static bool SnapToSkin(SkinnedMeshRenderer smr, Vector3 p, out Vector3 pos, out Vector3 nrm)
+    {
+        pos = p;
+        nrm = Vector3.up;
+        if (!smr || !smr.enabled) return false;
+        if (!s_SkinBake) s_SkinBake = new Mesh();
+        smr.BakeMesh(s_SkinBake, true);
+        var M = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+        Vector3 local = M.inverse.MultiplyPoint3x4(p);
+        var v = s_SkinBake.vertices;
+        var n = s_SkinBake.normals;
+        int best = -1;
+        float bd = float.MaxValue;
+        for (int i = 0; i < v.Length; i++)
+        {
+            float d = (v[i] - local).sqrMagnitude;
+            if (d < bd) { bd = d; best = i; }
+        }
+        if (best < 0 || bd > 0.09f) return false;
+        pos = M.MultiplyPoint3x4(v[best]);
+        if (n.Length > best) nrm = M.MultiplyVector(n[best]).normalized;
+        return true;
+    }
+
+    /// <summary>The skin that is showing right now (for snapping wounds onto it).</summary>
+    public SkinnedMeshRenderer VisibleSkin => intactVariants != null && m_Removed < intactVariants.Length ? intactVariants[m_Removed] as SkinnedMeshRenderer : null;
+
+    public GameObject Wound(Transform parent, Vector3 point, Vector3 normal, float amount, SkinnedMeshRenderer skin = null)
     {
         if (!parent) return null;
+        if (SnapToSkin(skin ? skin : VisibleSkin, point, out Vector3 sp, out Vector3 sn)) { point = sp; normal = sn; }
         float k = Mathf.Clamp01(amount / 70f);
         float size = Mathf.Lerp(0.045f, 0.13f, k);
         normal = normal.sqrMagnitude > 1e-6f ? normal.normalized : Vector3.up;
@@ -1159,12 +1190,12 @@ public class GorillaNPC : MonoBehaviour
             b.GetComponent<Renderer>().sharedMaterial = mat;
             b.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
         }
-        Blob(PrimitiveType.Sphere, strandMaterial, new Vector3(0f, 0f, -size * 0.06f), new Vector3(size * 1.55f, size * 1.2f, size * 0.22f), Quaternion.identity);   // torn, bruised skin
-        Blob(PrimitiveType.Sphere, chunkMaterial, new Vector3(0f, 0f, size * 0.01f), new Vector3(size * 1.05f, size * 0.8f, size * 0.28f), Quaternion.identity);   // the meat underneath
+        Blob(PrimitiveType.Sphere, strandMaterial, new Vector3(0f, 0f, -size * 0.02f), new Vector3(size * 1.5f, size * 1.15f, size * 0.07f), Quaternion.identity);   // torn, bloody skin
+        Blob(PrimitiveType.Sphere, chunkMaterial, new Vector3(0f, 0f, -size * 0.005f), new Vector3(size * 0.95f, size * 0.7f, size * 0.08f), Quaternion.identity);   // raw meat in the middle
         if (k > 0.5f && boneMaterial)                                                                                       // bone showing through
-            Blob(PrimitiveType.Capsule, boneMaterial, new Vector3(size * 0.1f, 0f, size * 0.05f), new Vector3(size * 0.22f, size * 0.45f, size * 0.22f), Quaternion.Euler(0f, 90f, Random.Range(-40f, 40f)));
+            Blob(PrimitiveType.Capsule, boneMaterial, new Vector3(size * 0.08f, 0f, size * 0.01f), new Vector3(size * 0.16f, size * 0.38f, size * 0.12f), Quaternion.Euler(0f, 90f, Random.Range(-40f, 40f)));
         if (k > 0.8f)                                                                                                       // and a long split
-            Blob(PrimitiveType.Sphere, strandMaterial, new Vector3(0f, 0f, size * 0.03f), new Vector3(size * 2.4f, size * 0.32f, size * 0.3f), Quaternion.Euler(0f, 0f, Random.Range(0f, 180f)));
+            Blob(PrimitiveType.Sphere, strandMaterial, new Vector3(0f, 0f, -size * 0.01f), new Vector3(size * 2.3f, size * 0.28f, size * 0.07f), Quaternion.Euler(0f, 0f, Random.Range(0f, 180f)));
         Bleed(w.transform, point, normal + Vector3.down * 0.3f, Mathf.Lerp(2.5f, 7f, k), k > 0.55f);
         if (Physics.Raycast(point + normal * 0.05f, Vector3.down, out var hit, 3f, bloodHitLayers, QueryTriggerInteraction.Ignore))
             Splat(hit.point, hit.normal, 0.6f + k, false);

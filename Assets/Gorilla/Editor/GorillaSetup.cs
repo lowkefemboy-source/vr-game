@@ -1003,7 +1003,7 @@ public static class GorillaSetup
         whole.transform.SetParent(torso, false);
         whole.transform.position = center;
         whole.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
-        whole.AddComponent<BoxCollider>().size = b.size * 0.8f;
+        whole.AddComponent<BoxCollider>().size = b.size * 1.08f;
         whole.AddComponent<Rigidbody>().isKinematic = true;
         var ws = whole.AddComponent<NpcGoreSpot>();
         ws.kind = NpcGoreSpot.Kind.Torso;
