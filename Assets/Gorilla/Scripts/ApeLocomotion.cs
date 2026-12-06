@@ -33,7 +33,7 @@ public class ApeLocomotion : MonoBehaviour
     [Range(1f, 2f)] public float armLengthMultiplier = 1.35f;
     public float maxArmLength = 1.8f;
     [Tooltip("If a stuck hand ends up this far from the controller, it lets go.")]
-    public float unstickDistance = 1f;
+    public float unstickDistance = 0.45f;
 
     [Header("Feel")]
     [Tooltip("1 = normal gravity. Lower = floatier jumps, easier to move.")]
@@ -82,7 +82,15 @@ public class ApeLocomotion : MonoBehaviour
         };
         if (headCollider) headCollider.sharedMaterial = slippery;
         if (bodyCollider) bodyCollider.sharedMaterial = slippery;
+
+        // a hand-sized sphere (never in the world) used to measure how deep a hand is inside something
+        var probe = new GameObject("Hand Probe") { layer = 2, hideFlags = HideFlags.HideInHierarchy };
+        probe.transform.position = new Vector3(0f, -10000f, 0f);          // parked far below the world: touches nothing
+        m_Probe = probe.AddComponent<SphereCollider>();
+        m_Probe.isTrigger = true;
     }
+
+    SphereCollider m_Probe;
 
     void Start()
     {
@@ -92,6 +100,12 @@ public class ApeLocomotion : MonoBehaviour
         m_LastHead = head.position;
         m_LastBodyPos = transform.position;
         SpawnPoint = transform.position;
+    }
+
+    /// <summary>Thrown: fly off with this velocity.</summary>
+    public void Fling(Vector3 velocity)
+    {
+        m_Body.linearVelocity = velocity;
     }
 
     /// <summary>Move the whole player somewhere (respawn), hands and fling history included.</summary>
@@ -230,7 +244,7 @@ public class ApeLocomotion : MonoBehaviour
     {
         bool touching = Sweep(last, target - last + sink, handRadius, out Vector3 contact);
         last = touching ? contact : target;
-        if ((last - target).magnitude > unstickDistance)
+        if ((last - target).magnitude > unstickDistance * transform.lossyScale.x)
         {
             last = target;
             touching = false;
@@ -238,18 +252,43 @@ public class ApeLocomotion : MonoBehaviour
         return touching;
     }
 
-    /// <summary>Moves a sphere from 'from' by 'delta' and stops it at the first surface.</summary>
+    /// <summary>
+    /// Moves a sphere from 'from' by 'delta' and stops it at the first surface. A hand that has ended up inside
+    /// something (the body got pushed, a thin wall, a moving prop) is first pushed back out; it only holds on
+    /// while you keep pushing into the surface, and comes free the moment you pull away.
+    /// </summary>
     bool Sweep(Vector3 from, Vector3 delta, float radius, out Vector3 end)
     {
-        end = from + delta;
-        if (Physics.OverlapSphereNonAlloc(from, radius * 0.98f, m_Overlap, locomotionLayers,
-                QueryTriggerInteraction.Ignore) > 0)
+        bool pressed = false;
+        Vector3 outward = Vector3.zero;
+        int n = Physics.OverlapSphereNonAlloc(from, radius * 0.98f, m_Overlap, locomotionLayers, QueryTriggerInteraction.Ignore);
+        if (n > 0)
         {
-            end = from;   // already pressed into something: stay put
+            m_Probe.radius = radius;
+            for (int i = 0; i < n; i++)
+            {
+                var c = m_Overlap[i];
+                if (Physics.ComputePenetration(m_Probe, from, Quaternion.identity, c, c.transform.position, c.transform.rotation,
+                                               out Vector3 dir, out float dist))
+                {
+                    from += dir * (dist + 0.001f);
+                    outward += dir;
+                    pressed = true;
+                }
+            }
+        }
+        end = from + delta;
+        if (pressed && Vector3.Dot(delta, outward) <= 0f)
+        {
+            end = from;   // still pushing into the surface: hold on
             return true;
         }
         float distance = delta.magnitude;
-        if (distance < 1e-5f) return false;
+        if (distance < 1e-5f)
+        {
+            end = from;
+            return pressed;
+        }
         Vector3 direction = delta / distance;
         if (Physics.SphereCast(from, radius, direction, out RaycastHit hit, distance, locomotionLayers,
                 QueryTriggerInteraction.Ignore))

@@ -998,6 +998,18 @@ public static class GorillaSetup
         guts.SetFloat("_Glossiness", 0.86f);
         EditorUtility.SetDirty(guts);
         gs.eyeMaterial = guts;
+        // the whole body: both hands on it, pull them apart and it tears in half
+        var whole = new GameObject("Body Spot") { layer = s_GrabLayer };
+        whole.transform.SetParent(torso, false);
+        whole.transform.position = center;
+        whole.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
+        whole.AddComponent<BoxCollider>().size = b.size * 0.8f;
+        whole.AddComponent<Rigidbody>().isKinematic = true;
+        var ws = whole.AddComponent<NpcGoreSpot>();
+        ws.kind = NpcGoreSpot.Kind.Torso;
+        ws.npc = npc;
+        ws.radius = 0.2f;
+        ws.eyeMaterial = guts;
     }
 
     static Rigidbody Body(Transform t, float mass, bool kinematic)

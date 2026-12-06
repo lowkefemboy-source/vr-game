@@ -385,6 +385,9 @@ def wall(axis, t0, t1, a0, a1, z0, z1, holes=(), neg=None, pos=None, reveal=None
         poly(m[0], [P(ha, t0, hz1), P(hb, t0, hz1), P(hb, t1, hz1), P(ha, t1, hz1)], nrm=(0, 0, -1), rm=m[1])
         if hz0 > z0 + 1e-4:
             poly(m[0], [P(ha, t0, hz0), P(hb, t0, hz0), P(hb, t1, hz0), P(ha, t1, hz0)], nrm=(0, 0, 1), rm=m[1])
+    # solid ends, so a wall that stops (a doorway, where halls meet) never shows a hollow gap
+    for a, sgn in ((a0, -1), (a1, 1)):
+        poly(m[0], [P(a, t0, z0), P(a, t1, z0), P(a, t1, z1), P(a, t0, z1)], nrm=da * sgn, rm=m[1])
 
 
 def floor(mat, x0, x1, y0, y1, z=0.0, rm=None):

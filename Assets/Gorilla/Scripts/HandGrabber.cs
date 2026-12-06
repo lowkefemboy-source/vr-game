@@ -42,12 +42,15 @@ public class HandGrabber : MonoBehaviour
     public bool IsHolding(GameObject go) => m_Held && m_Held.gameObject == go;
 
     /// <summary>Put something in this hand right away (a head you just tore off another player).</summary>
-    public void ForceGrab(Rigidbody rb)
+    public void ForceGrab(Rigidbody rb, bool keepPose = false)
     {
         if (!rb || !enabled) return;
         if (m_Held) Drop();
-        rb.position = transform.position + transform.forward * 0.05f * Scale;
-        rb.transform.position = rb.position;
+        if (!keepPose)                                  // a small piece jumps into the palm; a big one is held where it is
+        {
+            rb.position = transform.position + transform.forward * 0.05f * Scale;
+            rb.transform.position = rb.position;
+        }
         m_Held = rb;
         m_LocalPoint = m_HandLocal = rb.transform.InverseTransformPoint(transform.position);
         foreach (var mine in rb.GetComponentsInChildren<Collider>())
@@ -128,7 +131,7 @@ public class HandGrabber : MonoBehaviour
                 {
                     if (m_Pull == net) Drop();                          // (unless what came out is in this hand now)
                 }
-                else if (pull > (IsMonster ? 0.5f : 0.35f) * Scale) Release();
+                else if (pull > (IsMonster ? 1.2f : 0.35f) * Scale) Release();   // a carried player lags behind your hand a bit
                 return;
             }
             if (pull > 0.35f * Scale) Release();
@@ -199,7 +202,8 @@ public class HandGrabber : MonoBehaviour
             if (!rb) continue;
             Vector3 p = m_Hits[i].ClosestPoint(transform.position);
             float d = (p - transform.position).sqrMagnitude + (rb.isKinematic ? 0.0004f : 0f);   // prefer what can move
-            if (m_Hits[i].GetComponent<NpcGoreSpot>()) d -= 0.0008f;                              // ...but an eye or the guts wins
+            var spot = m_Hits[i].GetComponent<NpcGoreSpot>();
+            if (spot && spot.kind != NpcGoreSpot.Kind.Torso) d -= 0.0008f;                              // ...but an eye or the guts wins
             if (d < bestDistance)
             {
                 bestDistance = d;

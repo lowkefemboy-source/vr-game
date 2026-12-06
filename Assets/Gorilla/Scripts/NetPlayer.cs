@@ -139,6 +139,7 @@ public class NetPlayer : NetworkBehaviour
     void Update()
     {
         if (Object == null || !Object.IsValid || !HasStateAuthority) return;
+        FollowCarrier();
         var gs = GameState.Instance;
         var me = Object.StateAuthority;
         bool forced = gs && gs.CurrentMode != GameState.Mode.Casual;
@@ -419,6 +420,62 @@ public class NetPlayer : NetworkBehaviour
         return null;
     }
 
+    // ------------------------------------------------------------------ the monster carrying this player
+    HandGrabber m_LocalCarrier;          // on the monster's machine: the hand that picked this player up
+    NetPlayer m_Carrier;                 // on the victim's machine: who is carrying me
+    byte m_CarryHand;
+    Vector3 m_CarryOffset;
+
+    public HandGrabber LocalCarrier => m_LocalCarrier;
+
+    public void StartCarry(HandGrabber g)
+    {
+        if (m_LocalCarrier || (Ripped & 1) != 0 || !Object || !Object.IsValid) return;
+        m_LocalCarrier = g;
+        RPC_Carry((byte)(g.node == XRNode.RightHand ? 1 : 0), head.position - g.transform.position);
+    }
+
+    public void EndCarry(HandGrabber g, Vector3 velocity)
+    {
+        if (g != m_LocalCarrier) return;
+        m_LocalCarrier = null;
+        if (Object && Object.IsValid) RPC_Drop(velocity);
+    }
+
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_Carry(byte hand, Vector3 offset, RpcInfo info = default)
+    {
+        m_Carrier = Find(info.Source);
+        m_CarryHand = hand;
+        m_CarryOffset = offset;
+    }
+
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_Drop(Vector3 velocity, RpcInfo info = default)
+    {
+        if (!m_Carrier) return;
+        m_Carrier = null;
+        if (!m_Loco) return;
+        m_Loco.frozen = (Ripped & 1) != 0;
+        m_Loco.Fling(Vector3.ClampMagnitude(velocity * 1.4f, 12f));
+    }
+
+    // Victim: your body hangs from the monster's hand.
+    void FollowCarrier()
+    {
+        if (!m_Carrier || !m_Loco) return;
+        if (!m_Carrier.Object || !m_Carrier.Object.IsValid || (Ripped & 1) != 0)
+        {
+            m_Carrier = null;
+            m_Loco.frozen = (Ripped & 1) != 0;
+            return;
+        }
+        Transform h = m_CarryHand == 0 ? m_Carrier.leftHand : m_Carrier.rightHand;
+        Vector3 delta = h.position + m_CarryOffset - m_Loco.head.position;
+        m_Loco.frozen = true;
+        if (delta.sqrMagnitude > 1e-6f) m_Loco.Teleport(m_Loco.transform.position + delta);
+    }
+
     // ------------------------------------------------------------------ the monster hurting this player
     /// <summary>The local monster tore this part off: show it here right away and tell the owner.</summary>
     public void RequestRip(int bit, HandGrabber by, bool crush)
@@ -569,12 +626,14 @@ public class NetBodyPart : MonoBehaviour, IPullable
     {
         if (!m_Holders.Contains(g)) m_Holders.Add(g);
         if (m_Holders.Count == 2) m_StartSpan = Span();
+        if (g.IsMonster && owner) owner.StartCarry(g);                // the first monster hand on you picks you up
     }
 
     public void RemoveHolder(HandGrabber g)
     {
         m_Holders.Remove(g);
         m_Full = 0f;
+        if (owner) owner.EndCarry(g, g.Velocity);                      // let go: you get thrown
     }
 
     float Span() => Vector3.Distance(m_Holders[0].transform.position, m_Holders[1].transform.position);
@@ -592,6 +651,7 @@ public class NetBodyPart : MonoBehaviour, IPullable
                 if (h && h != by) h.Drop();
             return true;
         }
+        if (by == owner.LocalCarrier) return false;                      // the carrying hand holds on; the other one rips
         m_Full = t >= 1f ? m_Full + Time.deltaTime : 0f;
         if (m_Full < ripHold) return false;
         owner.RequestRip(bit, by, false);

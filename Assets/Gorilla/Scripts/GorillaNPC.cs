@@ -645,11 +645,368 @@ public class GorillaNPC : MonoBehaviour
     {
         if (!m_Replicating && by && Spots != null) LocalSpot?.Invoke(this, System.Array.IndexOf(Spots, spot), by);
         Transform t = spot.transform;
+        if (spot.kind == NpcGoreSpot.Kind.Torso)
+        {
+            var hands = new List<HandGrabber>(spot.Holders);
+            var halves = SplitInHalf(spot);
+            if (halves == null) return;
+            foreach (var h in hands)                                     // each hand keeps the half it was holding
+            {
+                if (!h) continue;
+                Rigidbody best = null;
+                foreach (var half in halves)
+                    if (half && (!best || (half.worldCenterOfMass - h.transform.position).sqrMagnitude < (best.worldCenterOfMass - h.transform.position).sqrMagnitude)) best = half;
+                if (best) { h.ForceGrab(best, true); halves = System.Array.FindAll(halves, x => x != best); }
+            }
+            if (!by && remoteHand && halves.Length > 0 && halves[0]) FollowHand.Attach(halves[0], remoteHand, held);
+            return;
+        }
         Rigidbody piece = spot.kind == NpcGoreSpot.Kind.Guts ? PullGuts(spot) : GougeEye(spot);
         if (!piece) return;
         if (by) by.ForceGrab(piece);
         else if (remoteHand) FollowHand.Attach(piece, remoteHand, held);
         if (!Dead && torso && torso.isKinematic) m_Flinch = FlinchTime;
+    }
+
+    bool m_Split;
+
+    /// <summary>
+    /// Torn in half down the middle (the "cheese pull"): the body, with whatever is still attached, becomes two
+    /// halves with raw cut faces shaped like the cut. Dozens of strands and sheets of tissue stretch between the
+    /// faces, thin out as they stretch and snap one by one; organs and a gut chain spill out on their strings,
+    /// blood gushes from both faces, and the spine hangs out of one half (rip it free and it's a whip).
+    /// </summary>
+    Rigidbody[] SplitInHalf(NpcGoreSpot spot)
+    {
+        if (m_Split) return null;
+        m_Split = true;
+        var smr = intactVariants != null && m_Removed < intactVariants.Length ? intactVariants[m_Removed] as SkinnedMeshRenderer : null;
+        if (!smr) return null;
+        Vector3 c = spot.transform.position;
+        Vector3 fwd = Vector3.ProjectOnPlane(spot.transform.forward, Vector3.up).normalized;
+        Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
+        var baked = new Mesh { indexFormat = IndexFormat.UInt32 };
+        smr.BakeMesh(baked, true);
+        var toWorld = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+        var halves = new Rigidbody[2];
+        var centers = new Vector3[2];
+        var rims = new List<Vector3>[2];
+        for (int side = 0; side < 2; side++)
+            halves[side] = HalfMesh(baked, toWorld, smr.sharedMaterials, c, side == 0 ? right : -right, fwd, out centers[side], out rims[side]);
+        Destroy(baked);
+
+        // the old body goes away: skin, torso, everything still attached
+        foreach (var v in intactVariants) if (v) v.enabled = false;
+        if (m_Parts != null)
+            foreach (var p in m_Parts)
+                if (p && p.Attached) p.gameObject.SetActive(false);
+        if (torso) torso.gameObject.SetActive(false);
+        Dead = true;
+        if (!halves[0] || !halves[1]) return halves;
+
+        // the cheese pull: strands and sheets of tissue between the two cut faces
+        var organMat = spot.eyeMaterial ? spot.eyeMaterial : chunkMaterial;
+        var rim = rims[0].Count > 2 ? rims[0] : null;
+        for (int k = 0; k < 40; k++)
+        {
+            Vector3 p = rim != null ? centers[0] + (rim[Random.Range(0, rim.Count)] - centers[0]) * Mathf.Sqrt(Random.value) * 0.85f
+                                    : c + Vector3.up * Random.Range(-0.2f, 0.2f) + fwd * Random.Range(-0.1f, 0.1f);
+            p -= right * Vector3.Dot(p - c, right);                       // on the cut plane
+            var a = new GameObject("strand end").transform;
+            a.SetParent(halves[0].transform, true);
+            a.position = p + right * 0.012f;
+            var b = new GameObject("strand end").transform;
+            b.SetParent(halves[1].transform, true);
+            b.position = p - right * 0.012f;
+            bool sheet = k % 5 == 0;
+            float thick = sheet ? Random.Range(0.035f, 0.075f) : Random.Range(0.004f, 0.022f);
+            float snap = Mathf.Lerp(0.22f, 1.8f, Mathf.Pow(Random.value, 0.75f));
+            var mat = k % 3 == 0 ? organMat : (k % 7 == 0 ? chunkMaterial : strandMaterial);
+            GoreStrand.Create(this, a, b, thick, snap, mat);
+        }
+        // organs spilling out, each still hanging on by something
+        var colliders = new List<Collider>(GetComponentsInChildren<Collider>(true)) { halves[0].GetComponent<Collider>(), halves[1].GetComponent<Collider>() };
+        var organs = new (Vector3 size, Material mat, PrimitiveType shape)[]
+        {
+            (new Vector3(0.085f, 0.105f, 0.075f), strandMaterial, PrimitiveType.Sphere),     // heart
+            (new Vector3(0.14f, 0.21f, 0.07f), organMat, PrimitiveType.Sphere),               // lungs
+            (new Vector3(0.13f, 0.2f, 0.065f), organMat, PrimitiveType.Sphere),
+            (new Vector3(0.19f, 0.065f, 0.12f), chunkMaterial, PrimitiveType.Sphere),          // liver
+            (new Vector3(0.09f, 0.07f, 0.09f), organMat, PrimitiveType.Capsule),               // stomach
+        };
+        foreach (var (size, mat, shape) in organs)
+        {
+            var o = GameObject.CreatePrimitive(shape);
+            o.name = "Organ";
+            o.layer = MeatLayer;
+            o.transform.position = c + Vector3.up * Random.Range(-0.12f, 0.18f) + fwd * Random.Range(-0.02f, 0.08f);
+            o.transform.rotation = Random.rotation;
+            o.transform.localScale = size;
+            o.GetComponent<Renderer>().sharedMaterial = mat;
+            var rb = o.AddComponent<Rigidbody>();
+            rb.mass = 0.4f;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            o.AddComponent<GoreImpact>().Setup(this, GoreSound.Splat, 0.6f, 1.2f, 0.6f);
+            GoreStrand.Create(this, halves[Random.Range(0, 2)].transform, o.transform, 0.012f, Random.Range(0.55f, 1.2f), strandMaterial);
+            colliders.Add(o.GetComponent<Collider>());
+            Destroy(o, 150f);
+        }
+        GutChain(halves[0], halves[1], c, colliders, organMat);
+        Spine(halves[0], centers[0] - fwd * 0.06f + Vector3.up * 0.12f, colliders);
+        foreach (var a in colliders)
+            foreach (var b in colliders)
+                if (a && b && a != b) Physics.IgnoreCollision(a, b, true);
+
+        // a long wet tear: muscle, then the spine cracking, then everything letting go
+        PlayAt(GoreSound.Tear, c, 1f, 0.62f);
+        PlayAt(GoreSound.Crunch, c, 1f, 0.7f, 0.05f);
+        PlayAt(GoreSound.Squelch, c, 1f, 0.8f, 0.08f);
+        PlayAt(GoreSound.Crack, c, 1f, 0.55f, 0.12f);
+        PlayAt(GoreSound.Squirt, c, 0.9f, 0.9f, 0.16f);
+        PlayAt(GoreSound.Tear, c, 0.9f, 0.8f, 0.24f);
+        PlayAt(GoreSound.Squelch, c, 0.9f, 1.0f, 0.32f);
+        PlayAt(GoreSound.Splat, c, 1f, 0.8f, 0.45f);
+        PlayAt(GoreSound.Tear, c, 0.7f, 1.0f, 0.55f);
+        Mist(c, Vector3.up);
+        Mist(c, right);
+        Mist(c, -right);
+        Chunks(MeatLayer, c, Vector3.up, 16);
+        Bleed(halves[0].transform, centers[0], -right + Vector3.down * 0.25f, 7f, true);
+        Bleed(halves[1].transform, centers[1], right + Vector3.down * 0.25f, 7f, true, 0.25f);
+        Bleed(halves[0].transform, centers[0], Vector3.down, 8f, false, 0.4f);
+        Bleed(halves[1].transform, centers[1], Vector3.down, 8f, false, 0.5f);
+        StartCoroutine(GrowPool(c));
+        return halves;
+    }
+
+    /// <summary>
+    /// The part of the baked body on one side of the cut, as its own physics object, with a raw meat face filling
+    /// the cut (shaped from the body's outline at the cut), a spine stump and rib ends.
+    /// </summary>
+    Rigidbody HalfMesh(Mesh m, Matrix4x4 toWorld, Material[] mats, Vector3 c, Vector3 keep, Vector3 fwd, out Vector3 capCenter, out List<Vector3> rim)
+    {
+        capCenter = c;
+        rim = new List<Vector3>();
+        var verts = m.vertices;
+        var norms = m.normals;
+        var uvs = m.uv;
+        var map = new Dictionary<int, int>();
+        var v = new List<Vector3>();
+        var nn = new List<Vector3>();
+        var uu = new List<Vector2>();
+        var subs = new List<int>[m.subMeshCount + 2];
+        for (int s = 0; s < m.subMeshCount; s++)
+        {
+            subs[s] = new List<int>();
+            var tri = m.GetTriangles(s);
+            for (int i = 0; i < tri.Length; i += 3)
+            {
+                Vector3 mid = (toWorld.MultiplyPoint3x4(verts[tri[i]]) + toWorld.MultiplyPoint3x4(verts[tri[i + 1]]) + toWorld.MultiplyPoint3x4(verts[tri[i + 2]])) / 3f;
+                if (Vector3.Dot(mid - c, keep) < 0f) continue;
+                for (int k = 0; k < 3; k++)
+                {
+                    int vi = tri[i + k];
+                    if (!map.TryGetValue(vi, out int ni))
+                    {
+                        ni = v.Count;
+                        map[vi] = ni;
+                        v.Add(toWorld.MultiplyPoint3x4(verts[vi]));
+                        nn.Add(norms.Length > vi ? toWorld.MultiplyVector(norms[vi]) : Vector3.up);
+                        uu.Add(uvs.Length > vi ? uvs[vi] : Vector2.zero);
+                    }
+                    subs[s].Add(ni);
+                }
+            }
+        }
+        if (v.Count < 4) return null;
+
+        // the cut face: find the body's outline where it was cut (in up / forward coordinates on the cut plane)
+        const int Bins = 28;
+        var rad = new float[Bins];
+        Vector2 sum = Vector2.zero;
+        var near = new List<Vector2>();
+        foreach (var p in v)
+        {
+            if (Vector3.Dot(p - c, keep) > 0.07f) continue;
+            var q = new Vector2(Vector3.Dot(p - c, Vector3.up), Vector3.Dot(p - c, fwd));
+            near.Add(q);
+            sum += q;
+        }
+        int faceSub = m.subMeshCount, rimSub = m.subMeshCount + 1;
+        subs[faceSub] = new List<int>();
+        subs[rimSub] = new List<int>();
+        if (near.Count >= 6)
+        {
+            Vector2 mid = sum / near.Count;
+            foreach (var q in near)
+            {
+                Vector2 r = q - mid;
+                int bin = Mathf.Clamp((int)(((Mathf.Atan2(r.y, r.x) / (2f * Mathf.PI)) + 1f) % 1f * Bins), 0, Bins - 1);
+                rad[bin] = Mathf.Max(rad[bin], r.magnitude);
+            }
+            for (int pass = 0; pass < 3; pass++)
+                for (int i = 0; i < Bins; i++)
+                    if (rad[i] <= 0f) rad[i] = Mathf.Max(rad[(i + Bins - 1) % Bins], rad[(i + 1) % Bins]) * 0.95f;
+            capCenter = c + Vector3.up * mid.x + fwd * mid.y + keep * 0.004f;
+            int centre = v.Count;
+            v.Add(capCenter + keep * 0.012f);
+            nn.Add(-keep);
+            uu.Add(new Vector2(0.5f, 0.5f));
+            for (int i = 0; i < Bins; i++)
+            {
+                float a = (i + 0.5f) / Bins * 2f * Mathf.PI;
+                Vector3 dir = Vector3.up * Mathf.Cos(a) + fwd * Mathf.Sin(a);
+                Vector3 outer = capCenter + dir * rad[i] * 0.97f;
+                Vector3 inner = capCenter + dir * rad[i] * 0.55f + keep * Random.Range(-0.012f, 0.01f);   // lumpy meat
+                rim.Add(outer);
+                v.Add(inner);
+                nn.Add(-keep);
+                uu.Add(new Vector2(0.5f + 0.25f * Mathf.Cos(a), 0.5f + 0.25f * Mathf.Sin(a)));
+                v.Add(outer);
+                nn.Add(-keep);
+                uu.Add(new Vector2(0.5f + 0.5f * Mathf.Cos(a), 0.5f + 0.5f * Mathf.Sin(a)));
+            }
+            void Tri(List<int> list, int i0, int i1, int i2)
+            {
+                Vector3 n = Vector3.Cross(v[i1] - v[i0], v[i2] - v[i0]);
+                if (Vector3.Dot(n, -keep) >= 0f) { list.Add(i0); list.Add(i1); list.Add(i2); }
+                else { list.Add(i0); list.Add(i2); list.Add(i1); }
+            }
+            for (int i = 0; i < Bins; i++)
+            {
+                int in0 = centre + 1 + i * 2, out0 = in0 + 1;
+                int in1 = centre + 1 + ((i + 1) % Bins) * 2, out1 = in1 + 1;
+                Tri(subs[faceSub], centre, in0, in1);
+                Tri(subs[rimSub], in0, out0, out1);
+                Tri(subs[rimSub], in0, out1, in1);
+            }
+        }
+
+        Vector3 pivot = Vector3.zero;
+        for (int i = 0; i < v.Count; i++) pivot += v[i];
+        pivot /= v.Count;
+        for (int i = 0; i < v.Count; i++) v[i] -= pivot;
+        var mesh = new Mesh { indexFormat = IndexFormat.UInt32 };
+        mesh.SetVertices(v);
+        mesh.SetNormals(nn);
+        mesh.SetUVs(0, uu);
+        mesh.subMeshCount = subs.Length;
+        for (int s = 0; s < subs.Length; s++) mesh.SetTriangles(subs[s], s);
+        mesh.RecalculateBounds();
+        var allMats = new Material[subs.Length];
+        for (int i = 0; i < mats.Length && i < allMats.Length; i++) allMats[i] = mats[i];
+        allMats[faceSub] = chunkMaterial;
+        allMats[rimSub] = strandMaterial;
+        var go = new GameObject("Torn Half") { layer = MeatLayer };
+        go.transform.position = pivot;
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        go.AddComponent<MeshRenderer>().sharedMaterials = allMats;
+        var mc = go.AddComponent<MeshCollider>();
+        mc.sharedMesh = mesh;
+        mc.convex = true;
+        var rb = go.AddComponent<Rigidbody>();
+        rb.mass = 12f;
+        rb.angularDamping = 0.8f;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
+        go.AddComponent<GoreImpact>().Setup(this, GoreSound.Thud, 1f, 1.1f, 1f);
+
+        // a spine stump at the back of the cut and broken rib ends around the front
+        if (rim.Count > 0)
+        {
+            var bone = boneMaterial ? boneMaterial : chunkMaterial;
+            void Bit(PrimitiveType type, Vector3 at, Vector3 scale, Quaternion rot)
+            {
+                var b = GameObject.CreatePrimitive(type);
+                Destroy(b.GetComponent<Collider>());
+                b.transform.SetParent(go.transform, true);
+                b.transform.SetPositionAndRotation(at, rot);
+                b.transform.localScale = scale;
+                b.GetComponent<Renderer>().sharedMaterial = bone;
+            }
+            Quaternion face = Quaternion.FromToRotation(Vector3.up, -keep);
+            Bit(PrimitiveType.Cylinder, capCenter - fwd * 0.07f + Vector3.up * 0.06f - keep * 0.005f, new Vector3(0.05f, 0.012f, 0.05f), face);
+            for (int k = 0; k < 6; k++)
+            {
+                Vector3 at = capCenter + Vector3.up * (0.16f - k * 0.045f) + fwd * 0.05f - keep * 0.01f;
+                Bit(PrimitiveType.Capsule, at, new Vector3(0.012f, 0.02f, 0.012f), face * Quaternion.Euler(Random.Range(-25f, 25f), 0f, Random.Range(-25f, 25f)));
+            }
+        }
+        Destroy(go, 180f);
+        return rb;
+    }
+
+    void GutChain(Rigidbody a, Rigidbody b, Vector3 p, List<Collider> colliders, Material mat)
+    {
+        Rigidbody prev = a;
+        int n = 12;
+        for (int i = 0; i < n; i++)
+        {
+            var link = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            link.name = "Gut";
+            link.layer = MeatLayer;
+            link.transform.position = p + Vector3.down * (0.05f + 0.03f * Mathf.Sin(i)) + Random.insideUnitSphere * 0.03f;
+            link.transform.localScale = new Vector3(0.07f, 0.06f, 0.07f);
+            link.GetComponent<Renderer>().sharedMaterial = mat;
+            var rb = link.AddComponent<Rigidbody>();
+            rb.mass = 0.12f;
+            rb.linearDamping = 1.2f;
+            rb.angularDamping = 2f;
+            var j = link.AddComponent<ConfigurableJoint>();
+            j.connectedBody = prev;
+            j.xMotion = j.yMotion = j.zMotion = ConfigurableJointMotion.Limited;
+            j.linearLimit = new SoftJointLimit { limit = 0.08f };
+            if (prev == a) j.breakForce = 220f;
+            colliders.Add(link.GetComponent<Collider>());
+            prev = rb;
+            Destroy(link, 150f);
+        }
+        var end = prev.gameObject.AddComponent<ConfigurableJoint>();
+        end.connectedBody = b;
+        end.xMotion = end.yMotion = end.zMotion = ConfigurableJointMotion.Limited;
+        end.linearLimit = new SoftJointLimit { limit = 0.1f };
+        end.breakForce = 220f;
+    }
+
+    /// <summary>The spine hanging out of a half: pull it free and swing it (SpineWhip).</summary>
+    void Spine(Rigidbody half, Vector3 p, List<Collider> colliders)
+    {
+        var links = new Rigidbody[13];
+        Rigidbody prev = half;
+        for (int i = 0; i < links.Length; i++)
+        {
+            var bone = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            bone.name = i == 0 ? "Spine (grab here)" : "Vertebra";
+            bone.layer = MeatLayer;
+            bone.transform.position = p + Vector3.down * (i * 0.055f);
+            bone.transform.localScale = i == 0 ? new Vector3(0.07f, 0.05f, 0.07f) : new Vector3(0.055f - i * 0.002f, 0.035f, 0.055f - i * 0.002f);
+            bone.GetComponent<Renderer>().sharedMaterial = boneMaterial ? boneMaterial : chunkMaterial;
+            var rb = bone.AddComponent<Rigidbody>();
+            rb.mass = i == 0 ? 0.6f : 0.15f;
+            rb.angularDamping = 0.6f;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            var j = bone.AddComponent<ConfigurableJoint>();
+            j.connectedBody = prev;
+            j.autoConfigureConnectedAnchor = false;
+            j.anchor = Vector3.up * 0.5f;
+            j.connectedAnchor = prev == half ? half.transform.InverseTransformPoint(p) : Vector3.down * 0.5f;
+            j.xMotion = j.yMotion = j.zMotion = ConfigurableJointMotion.Locked;
+            j.angularXMotion = j.angularZMotion = ConfigurableJointMotion.Limited;
+            j.lowAngularXLimit = new SoftJointLimit { limit = -25f };
+            j.highAngularXLimit = new SoftJointLimit { limit = 25f };
+            j.angularZLimit = new SoftJointLimit { limit = 25f };
+            if (prev == half) j.breakForce = 300f;                        // yank it out of the body
+            colliders.Add(bone.GetComponent<Collider>());
+            links[i] = rb;
+            prev = rb;
+            Destroy(bone, 240f);
+        }
+        foreach (var l in links)
+        {
+            var w = l.gameObject.AddComponent<SpineWhip>();
+            w.links = links;
+            w.npc = this;
+        }
     }
 
     Rigidbody GougeEye(NpcGoreSpot spot)

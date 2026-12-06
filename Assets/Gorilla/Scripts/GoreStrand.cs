@@ -16,7 +16,7 @@ public class GoreStrand : MonoBehaviour
     readonly Vector3[] m_Pos = new Vector3[Points];
     readonly Vector3[] m_Prev = new Vector3[Points];
     LineRenderer m_Line;
-    float m_Rest;
+    float m_Rest, m_Span0;
     bool m_Snapped;
     float m_Life = 12f;
 
@@ -46,6 +46,7 @@ public class GoreStrand : MonoBehaviour
         for (int i = 0; i < Points; i++)
             m_Pos[i] = m_Prev[i] = Vector3.Lerp(a, b, i / (Points - 1f));
         m_Rest = Mathf.Max((b - a).magnitude, 0.03f) / (Points - 1f);
+        m_Span0 = Mathf.Max((b - a).magnitude, 0.05f);
     }
 
     void LateUpdate()
@@ -62,6 +63,7 @@ public class GoreStrand : MonoBehaviour
         {
             float span = (endB.position - endA.position).magnitude;
             m_Rest = Mathf.Max(m_Rest, span * 0.9f / (Points - 1f));    // tissue stretches out
+            m_Line.widthMultiplier = thickness * Mathf.Clamp(Mathf.Sqrt(m_Span0 / Mathf.Max(span, 0.05f)), 0.22f, 1f);   // and thins like cheese
             if (span > snapLength) Snap();
         }
         for (int iter = 0; iter < 8; iter++)
@@ -94,6 +96,12 @@ public class GoreStrand : MonoBehaviour
     {
         m_Snapped = true;
         m_Rest *= 0.45f;                                     // recoils
+        if (Random.value < 0.5f && endB)                     // and stays hanging from either side
+        {
+            (endA, endB) = (endB, endA);
+            System.Array.Reverse(m_Pos);
+            System.Array.Reverse(m_Prev);
+        }
         if (npc)
         {
             Vector3 tip = m_Pos[Points - 1];
