@@ -73,6 +73,7 @@ public class GorillaNPC : MonoBehaviour
         }
         ShowVariant(0);
         m_Parts = GetComponentsInChildren<GorePart>();
+        Spots = GetComponentsInChildren<NpcGoreSpot>(true);
         // The body pieces overlap a little at the cuts. If they could collide, a ripped part would be
         // shoved violently out of the body (that's what sent parts flying).
         var cols = GetComponentsInChildren<Collider>(true);
@@ -622,6 +623,132 @@ public class GorillaNPC : MonoBehaviour
         Burst(center, Vector3.up, MeatLayer);
         if (stump) Bleed(stump, center, Vector3.up, 6f, true);
         StartCoroutine(GrowPool(center));
+    }
+
+    // ------------------------------------------------------------------ eyes and guts
+    /// <summary>The eyes and the belly (NpcGoreSpot), in a fixed order every player agrees on.</summary>
+    public NpcGoreSpot[] Spots { get; private set; }
+    /// <summary>This player gouged an eye / pulled the guts here (multiplayer tells the others).</summary>
+    public static event System.Action<GorillaNPC, int, HandGrabber> LocalSpot;
+
+    /// <summary>Another player tore out spot number 'index': it comes out here too, following their hand.</summary>
+    public void RemoteSpot(int index, Transform hand, System.Func<bool> held)
+    {
+        if (Spots == null || index < 0 || index >= Spots.Length || !Spots[index] || Spots[index].Done) return;
+        m_Replicating = true;
+        Spots[index].TearOut(null, hand, held);
+        m_Replicating = false;
+    }
+
+    /// <summary>An eye or the guts came out (called by NpcGoreSpot).</summary>
+    public void SpotTorn(NpcGoreSpot spot, HandGrabber by, Transform remoteHand, System.Func<bool> held)
+    {
+        if (!m_Replicating && by && Spots != null) LocalSpot?.Invoke(this, System.Array.IndexOf(Spots, spot), by);
+        Transform t = spot.transform;
+        Rigidbody piece = spot.kind == NpcGoreSpot.Kind.Guts ? PullGuts(spot) : GougeEye(spot);
+        if (!piece) return;
+        if (by) by.ForceGrab(piece);
+        else if (remoteHand) FollowHand.Attach(piece, remoteHand, held);
+        if (!Dead && torso && torso.isKinematic) m_Flinch = FlinchTime;
+    }
+
+    Rigidbody GougeEye(NpcGoreSpot spot)
+    {
+        Transform t = spot.transform;
+        Vector3 p = t.position;
+        Vector3 outward = t.forward;
+        // the socket: a dark wet cup over where the eye was
+        var socket = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        Object.Destroy(socket.GetComponent<Collider>());
+        socket.name = "Eye Socket";
+        socket.transform.SetParent(t.parent, true);
+        socket.transform.position = p - outward * spot.radius * 0.2f;
+        socket.transform.localScale = Vector3.one * spot.radius * 2.5f / Mathf.Max(t.parent.lossyScale.x, 1e-4f);
+        socket.GetComponent<Renderer>().sharedMaterial = strandMaterial;
+        // the eyeball, on its nerve
+        var eye = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        eye.name = "Eyeball";
+        eye.layer = MeatLayer;
+        eye.transform.position = p + outward * spot.radius;
+        eye.transform.rotation = t.rotation;
+        eye.transform.localScale = Vector3.one * spot.radius * 2f;
+        var r = eye.GetComponent<Renderer>();
+        r.sharedMaterials = spot.eyeMaterial ? new[] { spot.eyeMaterial } : new[] { strandMaterial };
+        var rb = eye.AddComponent<Rigidbody>();
+        rb.mass = 0.05f;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
+        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+        eye.AddComponent<GoreImpact>().Setup(this, GoreSound.Splat, 0.35f, 1.6f, 0.25f);
+        foreach (var c in GetComponentsInChildren<Collider>()) Physics.IgnoreCollision(eye.GetComponent<Collider>(), c, true);
+        GoreStrand.Create(this, socket.transform, eye.transform, 0.005f, 0.32f, strandMaterial);
+        PlayAt(GoreSound.Squelch, p, 0.9f, 1.5f);
+        PlayAt(GoreSound.Tear, p, 0.5f, 1.8f, 0.03f);
+        PlayAt(GoreSound.Squirt, p, 0.5f, 1.3f, 0.12f);
+        Bleed(socket.transform, p, outward, 4f, false);
+        Bleed(socket.transform, p, outward + Vector3.down, 2.5f, true, 0.2f);
+        Destroy(eye, 120f);
+        return rb;
+    }
+
+    Rigidbody PullGuts(NpcGoreSpot spot)
+    {
+        Transform t = spot.transform;
+        Vector3 p = t.position;
+        Vector3 outward = t.forward;
+        // the torn belly
+        var wound = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        Object.Destroy(wound.GetComponent<Collider>());
+        wound.name = "Belly Wound";
+        wound.transform.SetParent(t, false);
+        wound.transform.localPosition = Vector3.zero;
+        wound.transform.localScale = new Vector3(2.2f, 1.6f, 0.5f) * spot.radius / Mathf.Max(t.lossyScale.x, 1e-4f);
+        wound.GetComponent<Renderer>().sharedMaterial = strandMaterial;
+        // the intestines: a chain of wet links that unspools as you pull, then snaps free
+        var guts = spot.eyeMaterial ? spot.eyeMaterial : chunkMaterial;
+        Rigidbody prev = torso, first = null, last = null;
+        var colliders = new List<Collider>(GetComponentsInChildren<Collider>());
+        int n = 11;
+        for (int i = 0; i < n; i++)
+        {
+            var link = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            link.name = "Gut " + i;
+            link.layer = MeatLayer;
+            link.transform.position = p + outward * (0.03f + i * 0.02f) + Random.insideUnitSphere * 0.02f;
+            link.transform.rotation = Quaternion.LookRotation(Random.onUnitSphere) * Quaternion.Euler(90f, 0f, 0f);
+            link.transform.localScale = new Vector3(0.07f, 0.06f, 0.07f);
+            link.GetComponent<Renderer>().sharedMaterial = guts;
+            var rb = link.AddComponent<Rigidbody>();
+            rb.mass = 0.12f;
+            rb.linearDamping = 1.5f;
+            rb.angularDamping = 2f;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            var col = link.GetComponent<Collider>();
+            foreach (var c in colliders) if (c) Physics.IgnoreCollision(col, c, true);
+            colliders.Add(col);
+            var j = link.AddComponent<ConfigurableJoint>();
+            j.connectedBody = prev;
+            j.autoConfigureConnectedAnchor = false;
+            j.anchor = Vector3.zero;
+            j.connectedAnchor = prev == torso ? torso.transform.InverseTransformPoint(p) : Vector3.zero;
+            j.xMotion = j.yMotion = j.zMotion = ConfigurableJointMotion.Limited;
+            j.linearLimit = new SoftJointLimit { limit = 0.075f };
+            j.angularXMotion = j.angularYMotion = j.angularZMotion = ConfigurableJointMotion.Free;
+            if (prev == torso) j.breakForce = 260f;          // pull hard enough and it all tears loose
+            if (!first) first = rb;
+            prev = rb;
+            last = rb;
+            link.AddComponent<GoreImpact>().Setup(this, GoreSound.Splat, 0.25f, 1.3f, 0.2f);
+            Destroy(link, 150f);
+        }
+        GoreStrand.Create(this, t, first.transform, 0.012f, 0.6f, strandMaterial);
+        PlayAt(GoreSound.Tear, p, 1f, 0.8f);
+        PlayAt(GoreSound.Squelch, p, 1f, 0.9f, 0.05f);
+        PlayAt(GoreSound.Squelch, p, 0.8f, 1.1f, 0.25f);
+        PlayAt(GoreSound.Splat, p, 0.7f, 0.9f, 0.4f);
+        Bleed(t, p, outward + Vector3.down * 0.5f, 6f, true);
+        Bleed(t, p, Vector3.down, 6f, false, 0.4f);
+        StartCoroutine(GrowPool(p));
+        return last;
     }
 
     /// <summary>A loose copy of one of this gorilla's cut pieces (1 head, 2 left arm, 4 right arm): a player's torn-off part.</summary>

@@ -385,7 +385,7 @@ public static class SchoolSetup
         return res;
     }
 
-    static void SetMode(Material m, string mode)
+    internal static void SetMode(Material m, string mode)
     {
         m.DisableKeyword("_ALPHATEST_ON");
         m.DisableKeyword("_ALPHABLEND_ON");

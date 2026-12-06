@@ -14,15 +14,27 @@ developer mode on (SideQuest, or `adb install -r GorillaTest.apk`). It installs 
 - **Move:** put your hands on any surface and push.
 - **Grip:** grab. As the monster, pull a head or arm far enough and hold it there to rip it off.
 - **Monster moves:** squeeze the head with both hands to crush it, punch hard, swing a fire axe at the neck or
-  shoulder, or yank the head fast to pull the spine out with it.
+  shoulder, yank the head fast to pull the spine out with it, gouge out an eye, or tear the belly open and pull
+  the guts out.
 - **Right stick:** turn (snap, smooth or off).
-- **Computer at the spawn:** press its keys with your finger to join a room, set your fur colour, turning,
-  monster or gorilla, and the map.
+- **Computer at the spawn:** point your index finger (trigger released) and press its keys to join a room, set
+  your name, fur colour, turning, the game mode, monster or gorilla, and the map.
 
 ## Maps
 
 - **School:** an abandoned school at night, made in Blender with baked lighting and dying lights.
 - **Forest:** a foggy forest clearing under the moon.
+- **Big Forest:** a huge (280 m) foggy old-growth forest at dusk, made in Blender: firs, giant red-barked trees
+  you can climb (one hollow), dead snags, mossy logs and boulders, ferns and glowing mushrooms, a creek with a plank
+  bridge, a ruined cabin, an abandoned campsite, a hollow log, a rock cave and a watchtower.
+
+## Game modes (multiplayer, MODE page)
+
+- **Casual:** pick gorilla or monster yourself.
+- **Infection:** one monster; whoever gets their head ripped off becomes a monster too. Last gorilla standing wins.
+- **Hunt:** one monster has 3 minutes to rip every gorilla's head off at least once.
+- **Shapeshifter:** like hunt, but nobody knows who it is: it looks like a gorilla and can turn into the monster for
+  15 seconds at a time (click the right stick).
 
 ## Project
 

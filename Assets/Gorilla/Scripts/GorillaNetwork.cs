@@ -12,6 +12,7 @@ using UnityEngine.SceneManagement;
 public class GorillaNetwork : MonoBehaviour
 {
     public NetworkObject playerPrefab;
+    public NetworkObject gameStatePrefab;
     public int maxPlayers = 10;
 
     public static GorillaNetwork Instance { get; private set; }
@@ -93,7 +94,9 @@ public class GorillaNetwork : MonoBehaviour
         DontDestroyOnLoad(go);
         m_Runner = go.AddComponent<NetworkRunner>();
         m_Runner.ProvideInput = false;
-        go.AddComponent<NetPlayerSpawner>().prefab = playerPrefab;
+        var spawner = go.AddComponent<NetPlayerSpawner>();
+        spawner.prefab = playerPrefab;
+        spawner.gameState = gameStatePrefab;
         int map = SceneManager.GetActiveScene().buildIndex;
         StartGameResult result = await m_Runner.StartGame(new StartGameArgs
         {
@@ -128,9 +131,13 @@ public class GorillaNetwork : MonoBehaviour
 public class NetPlayerSpawner : SimulationBehaviour, IPlayerJoined
 {
     public NetworkObject prefab;
+    public NetworkObject gameState;
 
     public void PlayerJoined(PlayerRef player)
     {
-        if (player == Runner.LocalPlayer && prefab) Runner.Spawn(prefab, Vector3.zero, Quaternion.identity, player);
+        if (player != Runner.LocalPlayer) return;
+        if (prefab) Runner.Spawn(prefab, Vector3.zero, Quaternion.identity, player);
+        // the first one in the room starts the game mode keeper (it moves on if they leave)
+        if (gameState && Runner.IsSharedModeMasterClient && !GameState.Instance) Runner.Spawn(gameState);
     }
 }

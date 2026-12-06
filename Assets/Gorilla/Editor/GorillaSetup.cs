@@ -17,7 +17,7 @@ public static class GorillaSetup
     const int IgnoreRaycast = 2;
     const float ModelScale = 0.66f;      // gorilla size (1 = 1.25 m tall)
     static int s_FirstPersonLayer, s_MirrorLayer, s_GrabLayer;
-    static GameObject s_NpcPrefab, s_Axe, s_Computer, s_NetPlayer;
+    static GameObject s_NpcPrefab, s_Axe, s_Computer, s_NetPlayer, s_GameState;
     const float NpcScale = 0.8f;
 
     [MenuItem("Tools/Gorilla/Rebuild Gorilla Player and Test Scene")]
@@ -38,7 +38,9 @@ public static class GorillaSetup
         s_Axe = BuildAxe();
         s_Computer = BuildComputer();
         s_NetPlayer = BuildNetPlayer();
+        s_GameState = BuildGameState();
         BuildForestScene(prefab, Root + "/GorillaForest.unity");
+        BuildBigForestScene(prefab, Root + "/GorillaBigForest.unity");
         BuildTestScene(prefab, Root + "/GorillaTest.unity");
         AssetDatabase.SaveAssets();
         Debug.Log("[GorillaSetup] Done: " + Root + "/GorillaTest.unity");
@@ -269,7 +271,8 @@ public static class GorillaSetup
         if (!gAsset) gAsset = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Model/Ape_PlayerModel.fbx");
         var mAsset = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Model/Monster_PlayerModel.fbx");
         var root = new GameObject("NetPlayer");
-        root.AddComponent<Fusion.NetworkObject>();
+        var no = root.AddComponent<Fusion.NetworkObject>();
+        no.Flags |= Fusion.NetworkObjectFlags.DestroyWhenStateAuthorityLeaves;   // your body leaves with you
         var np = root.AddComponent<NetPlayer>();
         Transform Synced(string n)
         {
@@ -324,18 +327,38 @@ public static class GorillaSetup
 
         var prefab = PrefabUtility.SaveAsPrefabAsset(root, Root + "/NetPlayer.prefab");
         Object.DestroyImmediate(root);
-        // Fusion only spawns prefabs that are in its prefab table.
+        RebuildNetworkPrefabs();
+        return prefab;
+    }
+
+    /// <summary>Keeps the room's game mode and round; always owned by the room's master client.</summary>
+    static GameObject BuildGameState()
+    {
+        var root = new GameObject("NetGameState");
+        var no = root.AddComponent<Fusion.NetworkObject>();
+        no.Flags |= Fusion.NetworkObjectFlags.MasterClientObject;
+        root.AddComponent<GameState>();
+        var prefab = PrefabUtility.SaveAsPrefabAsset(root, Root + "/NetGameState.prefab");
+        Object.DestroyImmediate(root);
+        RebuildNetworkPrefabs();
+        return prefab;
+    }
+
+    // Fusion only spawns prefabs that are in its prefab table.
+    static void RebuildNetworkPrefabs()
+    {
         var util = System.Type.GetType("Fusion.Editor.NetworkProjectConfigUtilities, Fusion.Unity.Editor");
         var rebuild = util?.GetMethod("RebuildPrefabTable", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
         if (rebuild != null) rebuild.Invoke(null, null);
         else Debug.LogWarning("[GorillaSetup] could not rebuild the Fusion prefab table");
-        return prefab;
     }
 
     static void AddNetwork()
     {
         if (!s_NetPlayer) return;
-        new GameObject("Network").AddComponent<GorillaNetwork>().playerPrefab = s_NetPlayer.GetComponent<Fusion.NetworkObject>();
+        var net = new GameObject("Network").AddComponent<GorillaNetwork>();
+        net.playerPrefab = s_NetPlayer.GetComponent<Fusion.NetworkObject>();
+        if (s_GameState) net.gameStatePrefab = s_GameState.GetComponent<Fusion.NetworkObject>();
     }
 
     static GameObject AddModel(GameObject asset, string name, Transform parent, int layer)
@@ -445,59 +468,93 @@ public static class GorillaSetup
     // ------------------------------------------------------------------ the computer
     static GameObject BuildComputer()
     {
+        // A sturdy old desk with a chunky monitor and a full keyboard. You face it from -Z.
         var root = new GameObject("GorillaComputer");
-        var desk = SolidMat("PC_Desk", new Color(0.3f, 0.21f, 0.14f), 0.3f, 0f);
-        var beige = SolidMat("PC_Beige", new Color(0.74f, 0.71f, 0.63f), 0.4f, 0f);
-        var dark = SolidMat("PC_Dark", new Color(0.12f, 0.12f, 0.13f), 0.4f, 0f);
-        var green = SolidMat("PC_Green", new Color(0.2f, 0.55f, 0.25f), 0.4f, 0f);
-        var redKey = SolidMat("PC_Red", new Color(0.62f, 0.14f, 0.1f), 0.4f, 0f);
-        var orange = SolidMat("PC_Orange", new Color(0.8f, 0.45f, 0.1f), 0.4f, 0f);
-        var screenMat = SolidMat("PC_Screen", new Color(0f, 0f, 0f), 0.9f, 0f);
+        var desk = SolidMat("PC_Desk", new Color(0.33f, 0.22f, 0.14f), 0.35f, 0f);
+        var deskEdge = SolidMat("PC_DeskEdge", new Color(0.2f, 0.13f, 0.08f), 0.4f, 0f);
+        var casing = SolidMat("PC_Casing", new Color(0.17f, 0.18f, 0.19f), 0.45f, 0.1f);
+        var bezel = SolidMat("PC_Bezel", new Color(0.09f, 0.09f, 0.1f), 0.5f, 0f);
+        var beige = SolidMat("PC_Beige", new Color(0.78f, 0.75f, 0.67f), 0.45f, 0f);
+        var dark = SolidMat("PC_Dark", new Color(0.14f, 0.15f, 0.17f), 0.45f, 0f);
+        var green = SolidMat("PC_Green", new Color(0.16f, 0.55f, 0.24f), 0.45f, 0f);
+        var redKey = SolidMat("PC_Red", new Color(0.65f, 0.13f, 0.1f), 0.45f, 0f);
+        var orange = SolidMat("PC_Orange", new Color(0.86f, 0.47f, 0.1f), 0.45f, 0f);
+        var lit = SolidMat("PC_KeyLit", new Color(0.75f, 1f, 0.8f), 0.6f, 0f);
+        lit.EnableKeyword("_EMISSION");
+        lit.SetColor("_EmissionColor", new Color(0.5f, 1.4f, 0.6f));
+        var led = SolidMat("PC_Led", new Color(0.2f, 1f, 0.3f), 0.6f, 0f);
+        led.EnableKeyword("_EMISSION");
+        led.SetColor("_EmissionColor", new Color(0.3f, 2f, 0.4f));
+        var screenMat = SolidMat("PC_Screen", new Color(0.01f, 0.02f, 0.015f), 0.92f, 0f);
         screenMat.EnableKeyword("_EMISSION");
-        screenMat.SetColor("_EmissionColor", new Color(0f, 0.05f, 0.02f));
-        Prim(PrimitiveType.Cube, root, desk, new Vector3(0f, 0.72f, 0.12f), new Vector3(1.1f, 0.04f, 0.62f), Quaternion.identity);
-        foreach (var (x, z) in new[] { (-0.5f, -0.14f), (0.5f, -0.14f), (-0.5f, 0.38f), (0.5f, 0.38f) })
-            Prim(PrimitiveType.Cube, root, desk, new Vector3(x, 0.35f, z), new Vector3(0.05f, 0.7f, 0.05f), Quaternion.identity);
-        Prim(PrimitiveType.Cube, root, beige, new Vector3(0f, 1.0f, 0.3f), new Vector3(0.52f, 0.44f, 0.42f), Quaternion.identity);
-        Prim(PrimitiveType.Cube, root, beige, new Vector3(0f, 0.765f, 0.3f), new Vector3(0.3f, 0.05f, 0.25f), Quaternion.identity);
+        screenMat.SetColor("_EmissionColor", new Color(0.01f, 0.07f, 0.03f));
+        foreach (var m in new[] { lit, led, screenMat }) EditorUtility.SetDirty(m);
+
+        // desk: top with a dark front edge, legs, a drawer cabinet
+        Prim(PrimitiveType.Cube, root, desk, new Vector3(0f, 0.74f, 0.06f), new Vector3(1.3f, 0.04f, 0.72f), Quaternion.identity);
+        Prim(PrimitiveType.Cube, root, deskEdge, new Vector3(0f, 0.74f, -0.3f), new Vector3(1.32f, 0.05f, 0.025f), Quaternion.identity);
+        foreach (var (x, z) in new[] { (-0.6f, -0.24f), (-0.6f, 0.36f), (0.25f, -0.24f), (0.25f, 0.36f) })
+            Prim(PrimitiveType.Cube, root, deskEdge, new Vector3(x, 0.36f, z), new Vector3(0.06f, 0.72f, 0.06f), Quaternion.identity);
+        Prim(PrimitiveType.Cube, root, desk, new Vector3(0.47f, 0.36f, 0.06f), new Vector3(0.36f, 0.72f, 0.62f), Quaternion.identity);
+        for (int d = 0; d < 3; d++)
+        {
+            Prim(PrimitiveType.Cube, root, deskEdge, new Vector3(0.47f, 0.14f + d * 0.21f, -0.255f), new Vector3(0.32f, 0.17f, 0.012f), Quaternion.identity);
+            Prim(PrimitiveType.Cube, root, casing, new Vector3(0.47f, 0.17f + d * 0.21f, -0.265f), new Vector3(0.1f, 0.015f, 0.015f), Quaternion.identity);
+        }
+
+        // monitor: casing, a bezel around a recessed screen, a power light, a stand
+        Prim(PrimitiveType.Cube, root, casing, new Vector3(0f, 1.08f, 0.33f), new Vector3(0.62f, 0.5f, 0.44f), Quaternion.identity);
+        Prim(PrimitiveType.Cube, root, casing, new Vector3(0f, 1.08f, 0.6f), new Vector3(0.42f, 0.34f, 0.2f), Quaternion.identity);
+        Prim(PrimitiveType.Cube, root, bezel, new Vector3(0f, 1.305f, 0.1f), new Vector3(0.62f, 0.05f, 0.03f), Quaternion.identity);
+        Prim(PrimitiveType.Cube, root, bezel, new Vector3(0f, 0.86f, 0.1f), new Vector3(0.62f, 0.06f, 0.03f), Quaternion.identity);
+        Prim(PrimitiveType.Cube, root, bezel, new Vector3(-0.285f, 1.08f, 0.1f), new Vector3(0.05f, 0.5f, 0.03f), Quaternion.identity);
+        Prim(PrimitiveType.Cube, root, bezel, new Vector3(0.285f, 1.08f, 0.1f), new Vector3(0.05f, 0.5f, 0.03f), Quaternion.identity);
+        Prim(PrimitiveType.Cube, root, led, new Vector3(0.24f, 0.86f, 0.083f), new Vector3(0.014f, 0.014f, 0.005f), Quaternion.identity);
+        Prim(PrimitiveType.Cube, root, casing, new Vector3(0f, 0.79f, 0.33f), new Vector3(0.14f, 0.06f, 0.14f), Quaternion.identity);
+        Prim(PrimitiveType.Cube, root, casing, new Vector3(0f, 0.765f, 0.33f), new Vector3(0.34f, 0.015f, 0.28f), Quaternion.identity);
         var scr = GameObject.CreatePrimitive(PrimitiveType.Quad);
         Object.DestroyImmediate(scr.GetComponent<Collider>());
         scr.transform.SetParent(root.transform, false);
-        scr.transform.localPosition = new Vector3(0f, 1.02f, 0.088f);
-        scr.transform.localScale = new Vector3(0.44f, 0.34f, 1f);
+        scr.transform.localPosition = new Vector3(0f, 1.085f, 0.108f);
+        scr.transform.localScale = new Vector3(0.52f, 0.39f, 1f);
         scr.GetComponent<Renderer>().sharedMaterial = screenMat;
         var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        var text = Label(root.transform, "== ROOM ==\nROOM CODE: _\nSTATUS: OFFLINE\n\nTYPE A CODE, PRESS ENTER\nTO JOIN THAT ROOM.\nOPTION 1: JOIN PUBLIC", font, new Color(0.45f, 1f, 0.55f), 0.36f, 0.26f);
-        text.transform.localPosition = new Vector3(-0.2f, 1.17f, 0.085f);
+        var text = Label(root.transform, "ROOM", font, new Color(0.55f, 1f, 0.6f), 0.47f, 0.34f);
+        text.transform.localPosition = new Vector3(-0.235f, 1.255f, 0.104f);
         text.anchor = TextAnchor.UpperLeft;
+        text.richText = true;
         var pc = root.AddComponent<GorillaComputer>();
         pc.screen = text;
-        Prim(PrimitiveType.Cube, root, beige, new Vector3(-0.04f, 0.75f, -0.04f), new Vector3(0.8f, 0.02f, 0.36f), Quaternion.identity);
-        const float k = 0.058f;
+        var brand = Label(root.transform, "GORILLA OS", font, new Color(0.55f, 0.55f, 0.55f), 0.12f, 0.02f);
+        brand.transform.localPosition = new Vector3(0f, 0.86f, 0.083f);
+
+        // keyboard: a dark base with page keys on top, then numbers, letters, and the option / enter row
+        Prim(PrimitiveType.Cube, root, dark, new Vector3(0f, 0.774f, -0.09f), new Vector3(0.92f, 0.03f, 0.4f), Quaternion.identity);
         void Key(string id, string label, float x, float z, float w, Material m, Color textColor)
         {
-            var key = Prim(PrimitiveType.Cube, root, m, new Vector3(x, 0.77f, z), new Vector3(w, 0.02f, 0.048f), Quaternion.identity);
+            var key = Prim(PrimitiveType.Cube, root, m, new Vector3(x, 0.797f, z), new Vector3(w, 0.018f, 0.05f), Quaternion.identity);
             key.name = "Key " + id;
             key.GetComponent<BoxCollider>().isTrigger = true;
             var ck = key.AddComponent<ComputerKey>();
             ck.key = id;
             ck.computer = pc;
-            var t = Label(root.transform, label, font, textColor, w * 0.85f, 0.03f);
-            t.transform.localPosition = new Vector3(x, 0.7815f, z);
+            ck.litMaterial = lit;
+            var t = Label(root.transform, label, font, textColor, w * 0.82f, 0.028f);
+            t.transform.localPosition = new Vector3(x, 0.8075f, z);
             t.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
         }
+        string[] pages = { "ROOM", "NAME", "COLOR", "TURN", "MODE", "MONSTER", "MAP" };
+        for (int i = 0; i < pages.Length; i++)
+            Key(pages[i], pages[i], -0.36f + i * 0.12f, 0.07f, 0.11f, dark, new Color(0.7f, 1f, 0.75f));
         string[] rows = { "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
         for (int r = 0; r < rows.Length; r++)
             for (int c = 0; c < rows[r].Length; c++)
-                Key(rows[r][c].ToString(), rows[r][c].ToString(), -0.2f + (c + r * 0.35f) * k, 0.09f - r * k, 0.048f, beige, Color.black);
-        string[] pages = { "ROOM", "COLOR", "TURN", "MONSTER", "MAP" };
-        for (int i = 0; i < pages.Length; i++)
-            Key(pages[i], pages[i], -0.36f, 0.09f - i * k * 0.8f, 0.1f, dark, Color.white);
-        Key("OPT1", "OPTION 1", -0.17f, 0.09f - 4 * k, 0.1f, orange, Color.black);
-        Key("OPT2", "OPTION 2", -0.06f, 0.09f - 4 * k, 0.1f, orange, Color.black);
-        Key("OPT3", "OPTION 3", 0.05f, 0.09f - 4 * k, 0.1f, orange, Color.black);
-        Key("DEL", "DELETE", 0.16f, 0.09f - 4 * k, 0.1f, redKey, Color.white);
-        Key("ENTER", "ENTER", 0.29f, 0.09f - 4 * k, 0.14f, green, Color.white);
+                Key(rows[r][c].ToString(), rows[r][c].ToString(), -0.27f + r * 0.015f + c * 0.06f, 0.005f - r * 0.06f, 0.052f, beige, Color.black);
+        Key("OPT1", "OPTION 1", -0.33f, -0.245f, 0.105f, orange, Color.black);
+        Key("OPT2", "OPTION 2", -0.21f, -0.245f, 0.105f, orange, Color.black);
+        Key("OPT3", "OPTION 3", -0.09f, -0.245f, 0.105f, orange, Color.black);
+        Key("DEL", "DELETE", 0.04f, -0.245f, 0.12f, redKey, Color.white);
+        Key("ENTER", "ENTER", 0.24f, -0.245f, 0.22f, green, Color.white);
         var prefab = PrefabUtility.SaveAsPrefabAsset(root, Root + "/GorillaComputer.prefab");
         Object.DestroyImmediate(root);
         return prefab;
@@ -627,6 +684,51 @@ public static class GorillaSetup
         EditorSceneManager.SaveScene(scene, scenePath);
         SchoolSetup.Bake();
         EditorSceneManager.SaveScene(scene, scenePath);
+    }
+
+    /// <summary>The Big Forest: a huge foggy old-growth forest made in Blender (see BigForestSetup).</summary>
+    static void BuildBigForestScene(GameObject playerPrefab, string scenePath)
+    {
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        var env = new GameObject("Environment").transform;
+        var pts = BigForestSetup.Build(env);
+        var frame = SolidMat("BigForest_MirrorFrame", new Color(0.3f, 0.21f, 0.13f), 0.25f, 0f);
+        if (pts.ok) BuildMirror(env, pts.mirror, pts.mirrorNormal, new Vector2(1.3f, 1.9f), frame);
+        if (pts.ok && s_Computer) Place(s_Computer, env, pts.pc, pts.pc - pts.pcFace);
+        if (s_Axe) foreach (var a in pts.axes) PlaceAxe(env, a);
+        if (s_NpcPrefab != null)
+        {
+            var npc = (GameObject)PrefabUtility.InstantiatePrefab(s_NpcPrefab);
+            npc.transform.SetPositionAndRotation(pts.npc + Vector3.down * 0.19f, Quaternion.LookRotation(Flat(pts.npcLook - pts.npc)));
+        }
+        if (playerPrefab != null)
+        {
+            var player = (GameObject)PrefabUtility.InstantiatePrefab(playerPrefab);
+            player.transform.SetPositionAndRotation(pts.spawn + Vector3.up * 0.1f, Quaternion.LookRotation(Flat(pts.spawnLook - pts.spawn)));
+        }
+        new GameObject("Horror Ambience").AddComponent<HorrorAmbience>();
+        AddNetwork();
+        EditorSceneManager.SaveScene(scene, scenePath);
+        BigForestSetup.Bake();
+        EditorSceneManager.SaveScene(scene, scenePath);
+        BigForestSetup.Capture(System.IO.Path.GetFullPath("Ape_PlayerModel/renders/bigforest_unity.png"));
+    }
+
+    /// <summary>Rebuild only the Big Forest scene from the prefabs already on disk (quicker than BuildAll).</summary>
+    [MenuItem("Tools/Gorilla/Rebuild Big Forest Only")]
+    public static void BuildBigForestOnly()
+    {
+        AssetDatabase.Refresh();
+        s_FirstPersonLayer = EnsureLayer("FirstPersonBody");
+        s_MirrorLayer = EnsureLayer("MirrorBody");
+        s_GrabLayer = EnsureLayer("Grabbable");
+        s_NpcPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/GorillaNPC.prefab");
+        s_Axe = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/FireAxe.prefab");
+        s_Computer = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/GorillaComputer.prefab");
+        s_NetPlayer = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/NetPlayer.prefab");
+        s_GameState = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/NetGameState.prefab");
+        BuildBigForestScene(AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/GorillaPlayer.prefab"), Root + "/GorillaBigForest.unity");
+        AssetDatabase.SaveAssets();
     }
 
     static Vector3 Flat(Vector3 v)
@@ -811,10 +913,91 @@ public static class GorillaSetup
             AddGore(arm, GorePart.Kind.Arm, npc, aj, ArmStretch,
                     new[] { Part("FX_Shoulder" + side + "_Artery") }, new[] { Part("FX_Arm" + side + "_Artery") });
         }
+        AddGoreSpots(npc, head, torso, mats[2]);
 
         var prefab = PrefabUtility.SaveAsPrefabAsset(root, Root + "/GorillaNPC.prefab");
         Object.DestroyImmediate(root);
         return prefab;
+    }
+
+    /// <summary>
+    /// Two eyes the monster can gouge out (found from the eye material on the head piece) and a belly it can
+    /// tear open to pull the guts out (on the front of the torso, below the chest).
+    /// </summary>
+    static void AddGoreSpots(GorillaNPC npc, Transform head, Transform torso, Material eyeMat)
+    {
+        var mf = head.GetComponent<MeshFilter>();
+        var mr = head.GetComponent<MeshRenderer>();
+        Vector3 eyesWorld = head.position + head.forward * 0.1f;
+        if (mf && mr && mf.sharedMesh && mf.sharedMesh.isReadable)
+        {
+            var mesh = mf.sharedMesh;
+            int sub = System.Array.IndexOf(mr.sharedMaterials, eyeMat);
+            if (sub >= 0 && sub < mesh.subMeshCount)
+            {
+                var verts = mesh.vertices;
+                var sums = new Vector3[2];
+                var counts = new int[2];
+                foreach (int i in mesh.GetIndices(sub))
+                {
+                    int s = verts[i].x >= 0f ? 0 : 1;
+                    sums[s] += verts[i];
+                    counts[s]++;
+                }
+                Vector3 mid = Vector3.zero;
+                for (int s = 0; s < 2; s++)
+                {
+                    if (counts[s] == 0) continue;
+                    Vector3 c = sums[s] / counts[s];
+                    float rad = 0f;
+                    foreach (int i in mesh.GetIndices(sub))
+                        if ((verts[i].x >= 0f ? 0 : 1) == s) rad += (verts[i] - c).magnitude;
+                    rad /= counts[s];
+                    var go = new GameObject(s == 0 ? "Eye Spot L" : "Eye Spot R") { layer = s_GrabLayer };
+                    go.transform.SetParent(head, false);
+                    go.transform.localPosition = c;
+                    go.transform.localRotation = Quaternion.LookRotation((c - mesh.bounds.center).normalized, Vector3.up);
+                    go.AddComponent<SphereCollider>().radius = rad * 1.6f;
+                    go.AddComponent<Rigidbody>().isKinematic = true;
+                    var spot = go.AddComponent<NpcGoreSpot>();
+                    spot.kind = s == 0 ? NpcGoreSpot.Kind.EyeLeft : NpcGoreSpot.Kind.EyeRight;
+                    spot.npc = npc;
+                    spot.radius = rad * head.lossyScale.x;
+                    spot.eyeMaterial = eyeMat;
+                    mid += head.TransformPoint(c) * 0.5f;
+                }
+                eyesWorld = mid;
+            }
+            else Debug.LogWarning("[GorillaSetup] no eye material on the NPC head, no eye spots");
+        }
+        var tf = torso.GetComponent<MeshFilter>();
+        if (!tf || !tf.sharedMesh) return;
+        var b = tf.sharedMesh.bounds;
+        Vector3 center = torso.TransformPoint(b.center);
+        Vector3 fwd = Flat(eyesWorld - center);
+        float reach = 0f;
+        for (int k = 0; k < 8; k++)
+        {
+            Vector3 corner = b.center + Vector3.Scale(b.extents, new Vector3((k & 1) * 2 - 1, (k >> 1 & 1) * 2 - 1, (k >> 2 & 1) * 2 - 1));
+            reach = Mathf.Max(reach, Vector3.Dot(torso.TransformPoint(corner) - center, fwd));
+        }
+        float height = b.size.y * torso.lossyScale.y;
+        var belly = new GameObject("Guts Spot") { layer = s_GrabLayer };
+        belly.transform.SetParent(torso, false);
+        belly.transform.position = center + fwd * reach * 0.82f - Vector3.up * height * 0.12f;
+        belly.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
+        var box = belly.AddComponent<BoxCollider>();
+        box.size = new Vector3(0.18f, 0.14f, 0.1f) / Mathf.Max(torso.lossyScale.x, 1e-4f);
+        belly.AddComponent<Rigidbody>().isKinematic = true;
+        var gs = belly.AddComponent<NpcGoreSpot>();
+        gs.kind = NpcGoreSpot.Kind.Guts;
+        gs.npc = npc;
+        gs.radius = 0.07f;
+        var guts = ShaderMat("Gore_Guts", "Standard");
+        guts.SetColor("_Color", new Color(0.72f, 0.33f, 0.32f));
+        guts.SetFloat("_Glossiness", 0.86f);
+        EditorUtility.SetDirty(guts);
+        gs.eyeMaterial = guts;
     }
 
     static Rigidbody Body(Transform t, float mass, bool kinematic)

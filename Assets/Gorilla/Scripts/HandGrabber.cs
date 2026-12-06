@@ -23,7 +23,7 @@ public class HandGrabber : MonoBehaviour
     ConfigurableJoint m_Joint;
     Rigidbody m_Held;
     GorePart m_HeldPart;
-    NetBodyPart m_NetPart;
+    IPullable m_Pull;
     GoreWeapon m_Weapon;
     PlayerRole m_Role;
     Vector3 m_LocalPoint, m_HandLocal, m_LastPos, m_Velocity;
@@ -121,12 +121,12 @@ public class HandGrabber : MonoBehaviour
         if (m_Static)
         {
             float pull = (transform.position - m_Held.transform.TransformPoint(m_HandLocal)).magnitude;
-            if (m_NetPart)                                              // another player's head or arm
+            if (m_Pull != null && (m_Pull as Object))                   // a head, an arm, an eye, the guts
             {
-                var net = m_NetPart;
+                var net = m_Pull;
                 if (IsMonster && net.Pull(this, pull / Scale))
                 {
-                    if (m_NetPart == net) Drop();                       // (unless the torn-off part is in this hand now)
+                    if (m_Pull == net) Drop();                          // (unless what came out is in this hand now)
                 }
                 else if (pull > (IsMonster ? 0.5f : 0.35f) * Scale) Release();
                 return;
@@ -199,6 +199,7 @@ public class HandGrabber : MonoBehaviour
             if (!rb) continue;
             Vector3 p = m_Hits[i].ClosestPoint(transform.position);
             float d = (p - transform.position).sqrMagnitude + (rb.isKinematic ? 0.0004f : 0f);   // prefer what can move
+            if (m_Hits[i].GetComponent<NpcGoreSpot>()) d -= 0.0008f;                              // ...but an eye or the guts wins
             if (d < bestDistance)
             {
                 bestDistance = d;
@@ -209,8 +210,8 @@ public class HandGrabber : MonoBehaviour
         if (!best) return;
         m_Held = best;
         m_HeldPart = best.GetComponent<GorePart>();
-        m_NetPart = best.GetComponent<NetBodyPart>();
-        if (m_NetPart) m_NetPart.AddHolder(this);
+        m_Pull = best.GetComponent<IPullable>();
+        if (m_Pull != null) m_Pull.AddHolder(this);
         m_Weapon = best.GetComponent<GoreWeapon>();
         if (m_Weapon) m_Weapon.wielder = this;
         m_LocalPoint = best.transform.InverseTransformPoint(bestPoint);
@@ -275,8 +276,8 @@ public class HandGrabber : MonoBehaviour
     void Clear()
     {
         if (m_HeldPart) m_HeldPart.RemoveHolder(this);
-        if (m_NetPart) m_NetPart.RemoveHolder(this);
-        m_NetPart = null;
+        if (m_Pull != null && (m_Pull as Object)) m_Pull.RemoveHolder(this);
+        m_Pull = null;
         if (m_Weapon && m_Weapon.wielder == this) m_Weapon.wielder = null;
         m_Joint = null;
         m_Held = null;

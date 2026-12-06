@@ -54,7 +54,7 @@ public class ApeAvatar : MonoBehaviour
     {
         public XRNode node;
         public float side;
-        public Transform upper, lower, hand;
+        public Transform upper, lower, hand, index2, index3;
         public Vector3 upperScale, lowerScale, handScale;
         public Quaternion upperOffset, lowerOffset;
         public int upperAxis, lowerAxis;
@@ -115,7 +115,9 @@ public class ApeAvatar : MonoBehaviour
             side = side,
             upper = Find("upper_arm." + s),
             lower = Find("forearm." + s),
-            hand = Find("hand." + s)
+            hand = Find("hand." + s),
+            index2 = Find("index_02." + s),
+            index3 = Find("index_03." + s)
         };
         var mid1 = Find("middle_01." + s);
         var mid2 = Find("middle_02." + s);
@@ -203,6 +205,18 @@ public class ApeAvatar : MonoBehaviour
         PoseArm(m_Right, rightHand);
         if ((hiddenParts & 2) != 0) Shrink(m_Left);
         if ((hiddenParts & 4) != 0) Shrink(m_Right);
+    }
+
+    /// <summary>Tip of the pointer finger and how curled it is (0 straight .. 1 curled). False if that arm is gone.</summary>
+    public bool TryGetIndexTip(bool left, out Vector3 tip, out float curl)
+    {
+        var a = left ? m_Left : m_Right;
+        tip = default;
+        curl = 1f;
+        if (!m_Ready || a == null || !a.index2 || !a.index3) return false;
+        tip = a.index3.position + (a.index3.position - a.index2.position) * 0.9f;
+        curl = a.curl[1];
+        return (hiddenParts & (left ? 2 : 4)) == 0;
     }
 
     /// <summary>Curl of thumb, pointer and grip finger (0..1) on one hand, as shown right now.</summary>

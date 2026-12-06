@@ -33,7 +33,7 @@ public static class GorillaBuild
             PlayerSettings.productName = "Gorilla Test";
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
-                scenes = new[] { "Assets/Gorilla/GorillaTest.unity", "Assets/Gorilla/GorillaForest.unity" },
+                scenes = new[] { "Assets/Gorilla/GorillaTest.unity", "Assets/Gorilla/GorillaForest.unity", "Assets/Gorilla/GorillaBigForest.unity" },
                 locationPathName = ApkPath,
                 target = BuildTarget.Android,
                 targetGroup = BuildTargetGroup.Android,

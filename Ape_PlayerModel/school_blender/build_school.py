@@ -689,9 +689,9 @@ def build():
     wall('x', 1.75, 1.95, -11.8, -2.6, 0, 3.6, holes=[(-4.6, -3.6, 0, 2.2)], neg=hallw, pos=("M_WallClass", "Class"), reveal=("M_WoodDark", "Hall"))
     wall('x', 1.75, 1.95, -2.6, 1.2, 0, 3.6, neg=hallw, pos=out)
     wall('x', 1.75, 1.95, 1.2, 7.0, 0, 3.6, holes=[(1.8, 2.8, 0, 2.2)], neg=hallw, pos=("M_WallBath", "Bath"), reveal=("M_WoodDark", "Hall"))
-    wall('x', 1.75, 1.95, 7.0, 13.2, 0, 3.6, neg=hallw, pos=out)
+    wall('x', 1.75, 1.95, 7.0, 13.2, 0, 3.6, neg=hallw, pos=("M_WallClass", "Lib"))
     wall('y', -13.2, -13.0, -1.95, 1.95, 0, 3.6, holes=[(-1.0, 1.0, 0, 2.4)], neg=("M_Concrete", "Stair"), pos=hallw, reveal=("M_Concrete", "Stair"))
-    wall('y', 13.0, 13.2, -1.95, 1.95, 0, 3.6, neg=hallw, pos=out)
+    floor("M_FloorHall", 13.0, 13.2, -1.75, 1.75)                                    # opens into the east hall
     baseboard('x', -1.75, -13.0, 13.0, 1)
     baseboard('x', 1.75, -13.0, 13.0, -1, gaps=[(-4.67, -3.53), (1.73, 2.87)])
     for t, side, gaps in ((-1.75, 1, [(2.6, 4.4), (5.6, 7.4), (8.6, 10.4)]), (1.75, -1, [(-4.67, -3.53), (-1.6, -0.6), (1.73, 2.87), (9.55, 10.55)])):
@@ -732,27 +732,7 @@ def build():
     window('x', -1.95, -1.75, 5.6, 7.4, 1.0, 2.5, (0, 1, 0), "broken")
     window('x', -1.95, -1.75, 8.6, 10.4, 1.0, 2.5, (0, 1, 0), "intact")
     trash_can((5.0, 1.2, 0), fallen=True)
-    # exit doors, chain, sign
-    for s in (-1, 1):
-        box("M_DoorMetal", (12.975, s * 0.46, 1.15), (0.05, 0.9, 2.3))
-        cyl("M_Chrome", (12.93, s * 0.08, 1.05), (12.93, s * 0.8, 1.05), 0.022, seg=8)
-        for yy in (0.08, 0.8):
-            cyl("M_Chrome", (12.95, s * yy, 1.05), (12.93, s * yy, 1.05), 0.03, seg=8)
-    box("M_DoorMetal", (12.99, 0, 2.33), (0.03, 1.9, 0.06))
-    for k in range(13):
-        y = -0.42 + k * 0.07
-        z = 1.05 - 0.09 * math.sin(math.pi * k / 12)
-        if k % 2:
-            torus("M_Rust", (12.9, y, z), (0, 1, 0), (0, 0, 1), 0.035, 0.008)
-        else:
-            torus("M_Rust", (12.9, y, z), (0, 1, 0), (1, 0, 0), 0.035, 0.008)
-    box("M_Rust", (12.89, 0.0, 0.88), (0.04, 0.07, 0.09))
-    torus("M_Chrome", (12.89, 0.0, 0.95), (0, 1, 0), (0, 0, 1), 0.025, 0.006)
-    box("M_ExitBox", (12.94, 0, 2.62), (0.08, 0.55, 0.22))
-    re, ue = wall_frame((-1, 0, 0))
-    text("M_ExitText", "EXIT", (12.895, 0, 2.62), re, ue, 0.13, jitter=0.0, spacing=0.75)
-    marker("LX_Exit", (12.6, 0, 2.55))
-    text("M_BloodWrite", "NO WAY OUT", (12.948, 0, 1.6), re, ue, 0.2, jitter=0.25, drips=2)
+    # (the chained exit moved to the far end of the new east hall, see build_wing)
     # barricade in front of the stairwell
     for k in range(4):
         desk((R.uniform(-12.7, -12.0), R.uniform(-1.0, 1.0), R.choice([0.0, 0.0, 0.35])), R.uniform(0, 6), fallen=R.random() < 0.6)
@@ -947,14 +927,14 @@ def build():
 
     # ------------------------------------------------------------ outside + roof
     room("Out")
-    floor("M_Outside", -34, 30, -18, 30, z=-0.03)
+    floor("M_Outside", -34, 46, -52, 30, z=-0.03)
     for (x, y0, y1, x1) in ((-13.2, -1.95, 1.95, 13.2), (-12.0, 1.95, 10.4, -2.4), (1.0, 1.95, 7.5, 7.2), (-16.4, -1.4, 1.4, -13.2)):
         box("M_Concrete", ((x + x1) / 2, (y0 + y1) / 2, 3.7), (x1 - x, y1 - y0, 0.2), bevel=False)
     for p, h, s in (((-9.5, 14.0, 0), 7.5, 1), ((-4.5, 17.5, 0), 9.0, 2), ((-13.5, 19.0, 0), 8.0, 3), ((-1.5, 13.6, 0), 6.0, 4),
                     ((-7.0, 22.0, 0), 10.0, 5), ((4.5, -6.5, 0), 7.0, 6), ((10.5, -9.5, 0), 8.5, 7), ((1.0, -11.5, 0), 6.5, 8)):
         dead_tree(p, h, s)
     fence(-17.0, 3.0, 12.5)
-    fence(-2.0, 15.0, -8.0)
+    fence(-5.5, 6.0, -8.0)
 
     # ------------------------------------------------------------ markers
     marker("SPAWN", (-10.2, 0.25, 0.0))
@@ -967,7 +947,7 @@ def build():
     marker("AXE_1", (-8.7, -0.95, 0.0))
     marker("AXE_2", (-9.2, 3.0, 0.0))
     marker("AXE_3", (5.6, 3.3, 0.0))
-    for k, (eye, tgt) in enumerate((((-9.0, 0.9, 1.5), (5.0, -0.5, 1.0)), ((-3.5, 2.6, 1.6), (-10.5, 7.5, 1.1)), ((2.5, 2.4, 1.5), (6.8, 5.0, 1.4)))):
+    for k, (eye, tgt) in enumerate((((-9.0, 0.9, 1.5), (5.0, -0.5, 1.0)), ((14.95, 12.6, 1.6), (14.95, -10.0, 1.2)), ((-4.6, -25.2, 1.8), (12.0, -36.0, 0.9)))):
         marker("CAM_%s" % "ABC"[k], eye)
         marker("CAM_%s_T" % "ABC"[k], tgt)
     marker("MOON_B", (-7.0, 6.0, 0.0))
@@ -1049,7 +1029,7 @@ def preview(path):
     sc.camera = cam
     sc.render.resolution_x, sc.render.resolution_y = 768, 480
     tiles = []
-    for k, (eye, tgt) in enumerate((((-10.3, 0.7, 1.25), (0.0, -0.4, 1.0)), ((-3.3, 2.5, 1.5), (-10.5, 7.5, 1.1)), ((2.3, 2.3, 1.45), (6.8, 4.8, 1.35)))):
+    for k, (eye, tgt) in enumerate(((MARK["CAM_" + c], MARK["CAM_" + c + "_T"]) for c in "ABC")):
         cam.location = eye
         cam.rotation_euler = (Vector(tgt) - Vector(eye)).to_track_quat('-Z', 'Y').to_euler()
         p = os.path.join(os.path.dirname(path), "view%d.png" % k)
@@ -1065,9 +1045,392 @@ def preview(path):
     img.save()
 
 
+# ====================================================================== the new wing (3x the school)
+def casing_y(t, a0, a1, top, side, mat="M_WoodDark"):
+    """Door casing on a wall that runs along Y (face at x = t, sticking out toward side)."""
+    w, d = 0.07, 0.025
+    box(mat, (t + side * d / 2, a0 - w / 2, top / 2), (d, w, top + w))
+    box(mat, (t + side * d / 2, a1 + w / 2, top / 2), (d, w, top + w))
+    box(mat, (t + side * d / 2, (a0 + a1) / 2, top + w / 2), (d, a1 - a0 + 2 * w, w))
+
+
+def shelf(c, yaw, length=1.8, height=2.1, fallen=False):
+    M = (T(Vector(c) + Vector((0, 0, 0.18))) @ Rz(yaw) @ Rx(math.radians(-84))) if fallen else (T(c) @ Rz(yaw))
+    d = 0.36
+    for k in range(5):
+        z = 0.04 + k * (height - 0.08) / 4
+        box("M_WoodDark", size=(length, d, 0.025), M=M @ T(0, 0, z))
+        if k < 4 and not fallen:
+            x = -length / 2 + 0.04
+            while x < length / 2 - 0.08:
+                w, h = R.uniform(0.025, 0.06), R.uniform(0.2, 0.31)
+                if R.random() < 0.85:
+                    box(R.choice(["M_BookA", "M_BookB", "M_BookC"]), size=(w, d * 0.8, h),
+                        M=M @ T(x + w / 2, 0, z + 0.0125 + h / 2) @ Ry(R.uniform(-0.07, 0.07)), bevel=False)
+                x += w + 0.004
+    for s in (-1, 1):
+        box("M_WoodDark", size=(0.03, d, height), M=M @ T(s * length / 2, 0, height / 2))
+    box("M_WoodDark", size=(length, 0.02, height), M=M @ T(0, d / 2, height / 2))
+    if fallen:
+        for _ in range(26):
+            p = Vector(c) + Vector((R.uniform(-1.4, 1.4), R.uniform(-1.2, 1.2), 0))
+            box(R.choice(["M_BookA", "M_BookB", "M_BookC"]), size=(0.17, 0.24, 0.04), M=T(p.x, p.y, 0.02) @ Rz(R.uniform(0, 6.3)), bevel=False)
+
+
+def cafe_table(c, yaw, fallen=False):
+    M = (T(Vector(c) + Vector((0, 0, 0.38))) @ Rz(yaw) @ Rx(math.pi / 2)) if fallen else (T(c) @ Rz(yaw))
+    box("M_WoodLight", size=(2.8, 0.75, 0.04), M=M @ T(0, 0, 0.74))
+    for sx in (-1.25, 1.25):
+        box("M_Metal", size=(0.06, 0.55, 0.7), M=M @ T(sx, 0, 0.37))
+    for sy in (-0.62, 0.62):
+        box("M_Plastic", size=(2.8, 0.3, 0.04), M=M @ T(0, sy, 0.45))
+        for sx in (-1.2, 1.2):
+            box("M_Metal", size=(0.04, 0.26, 0.43), M=M @ T(sx, sy, 0.22))
+
+
+def cot(c, yaw):
+    M = T(c) @ Rz(yaw)
+    box("M_Porcelain", size=(1.9, 0.8, 0.12), M=M @ T(0, 0, 0.62))
+    box("M_Metal", size=(1.95, 0.82, 0.03), M=M @ T(0, 0, 0.55))
+    for sx in (-0.92, 0.92):
+        for sy in (-0.37, 0.37):
+            cyl("M_Chrome", M @ Vector((sx, sy, 0)), M @ Vector((sx, sy, 0.56)), 0.015, seg=6)
+    box("M_Chrome", size=(0.03, 0.82, 0.45), M=M @ T(-0.97, 0, 0.8))
+
+
+def build_wing():
+    """East hall (north-south, 40 m) from the old exit, a south hall with lockers, two more classrooms around a
+    courtyard, a big cafeteria, a library, the principal's office and the nurse's room. The chained exit is
+    now at the far north end of the east hall."""
+    out = ("M_Concrete", "Out")
+    hb, hc = ("M_WallHall", "HallB"), ("M_WallHall", "HallC")
+    lib, off, nur, cafe = ("M_WallClass", "Lib"), ("M_WallClass", "Office"), ("M_WallBath", "Nurse"), ("M_WallBath", "Cafe")
+    c5, c6 = ("M_WallClass", "C105"), ("M_WallClass", "C106")
+    win = (1.0, 2.5)
+
+    # ------------------------------------------------------------ east hall (B)
+    room("HallB")
+    floor("M_FloorHall", 13.0, 16.7, -24.0, 14.0)
+    ceiling(13.0, 16.7, -24.0, 14.0, 3.0, holes={(25, 6), (26, -12), (24, -30)},
+            fixtures=[(14.95, 11.4, "on", "B1"), (14.95, 7.2, "off"), (14.95, 3.0, "on", "B2"), (14.95, -1.2, "flick", "HallB"),
+                      (14.95, -5.4, "off"), (14.95, -9.6, "hang"), (14.95, -13.8, "on", "B3"), (14.95, -18.0, "off"), (14.95, -22.2, "on", "B4")])
+    wall('y', 13.0, 13.2, 1.95, 14.2, 0, 3.6, holes=[(7.6, 8.6, 0, 2.2)], neg=lib, pos=hb, reveal=("M_WoodDark", "HallB"))
+    wall('y', 13.0, 13.2, -12.1, -1.95, 0, 3.6, holes=[(-10.5, -8.5) + win, (-6.5, -4.5) + win], neg=out, pos=hb, reveal=hb)
+    wall('y', 13.0, 13.2, -20.3, -12.1, 0, 3.6, neg=c6, pos=hb)
+    wall('y', 16.7, 16.9, -24.2, -12.2, 0, 3.6, holes=[(-20.5, -18.5) + win, (-16.5, -14.5) + win], neg=hb, pos=out, reveal=hb)
+    wall('y', 16.7, 16.9, -12.2, -3.8, 0, 3.6, holes=[(-6.5, -5.5, 0, 2.2)], neg=hb, pos=nur, reveal=("M_WoodDark", "HallB"))
+    wall('y', 16.7, 16.9, -3.8, 2.8, 0, 3.6, neg=hb, pos=out)
+    wall('y', 16.7, 16.9, 2.8, 10.2, 0, 3.6, holes=[(4.0, 5.0, 0, 2.2)], neg=hb, pos=off, reveal=("M_WoodDark", "HallB"))
+    wall('y', 16.7, 16.9, 10.2, 14.2, 0, 3.6, holes=[(11.2, 13.0) + win], neg=hb, pos=out, reveal=hb)
+    wall('x', 14.0, 14.2, 13.0, 16.9, 0, 3.6, neg=hb, pos=out)
+    for (y0, y1) in ((-24.0, -20.5), (-12.1, -1.95), (1.95, 7.6), (8.6, 14.0)):
+        baseboard('y', 13.2, y0, y1, 1)
+    baseboard('y', 16.7, -24.0, 14.0, -1, gaps=[(-6.57, -5.43), (3.93, 5.07)])
+    for (y0, y1) in ((-12.1, -10.5), (-8.5, -6.5), (-4.5, -1.95)):
+        baseboard('y', 13.2, y0, y1, 1, mat="M_WoodDark", h=0.05, d=0.02, z=0.98)
+    casing_y(13.2, 7.6, 8.6, 2.2, 1)
+    casing_y(16.7, -6.5, -5.5, 2.2, -1)
+    casing_y(16.7, 4.0, 5.0, 2.2, -1)
+    door((13.1, 7.62, 0.0), 0.96, 2.18, math.pi / 2, -60, window=True)
+    door((16.8, -6.48, 0.0), 0.96, 2.18, math.pi / 2, 110)
+    door((16.8, 4.02, 0.0), 0.96, 2.18, math.pi / 2, 0, window=True)
+    window('y', 13.0, 13.2, -10.5, -8.5, 1.0, 2.5, (1, 0, 0), "intact")
+    window('y', 13.0, 13.2, -6.5, -4.5, 1.0, 2.5, (1, 0, 0), "broken")
+    window('y', 16.7, 16.9, -20.5, -18.5, 1.0, 2.5, (-1, 0, 0), "boarded")
+    window('y', 16.7, 16.9, -16.5, -14.5, 1.0, 2.5, (-1, 0, 0), "intact")
+    window('y', 16.7, 16.9, 11.2, 13.0, 1.0, 2.5, (-1, 0, 0), "broken")
+    rw, uw = wall_frame((1, 0, 0))
+    re, ue = wall_frame((-1, 0, 0))
+    for txt, y, z, s, frame_n, x in (("LIBRARY", 8.1, 2.33, 0.06, (1, 0, 0), 13.205), ("NURSE", -6.0, 2.33, 0.06, (-1, 0, 0), 16.695),
+                                     ("PRINCIPAL", 4.5, 2.33, 0.05, (-1, 0, 0), 16.695)):
+        r_, u_ = wall_frame(frame_n)
+        box("M_Chrome", (x + frame_n[0] * 0.003, y, z), (0.008, len(txt) * s * 0.75 + 0.06, s * 1.6), bevel=False)
+        text("M_Black", txt, (x + frame_n[0] * 0.006, y, z), r_, u_, s, jitter=0.0)
+    # trophy case where the old hall comes in
+    box("M_WoodDark", (16.45, -0.5, 0.45), (0.45, 4.0, 0.9))
+    box("M_WoodDark", (16.45, -0.5, 2.25), (0.45, 4.0, 0.06))
+    for y in (-2.5, 1.5):
+        box("M_WoodDark", (16.45, y, 1.6), (0.45, 0.05, 1.3))
+    poly("M_Glass", [(16.22, -2.47, 0.92), (16.22, 1.47, 0.92), (16.22, 1.47, 2.22), (16.22, -2.47, 2.22)], nrm=(-1, 0, 0), uvs=[(0, 0)] * 4)
+    for k in range(7):
+        y = -2.1 + k * 0.55
+        lathe("M_Chrome", [(0, 0), (0.06, 0), (0.05, 0.03), (0.02, 0.06), (0.02, 0.14), (0.08, 0.2), (0.09, 0.3), (0, 0.3)], T(16.5, y, 0.9), seg=12)
+    box("M_Glass", (16.45, -0.5, 1.55), (0.4, 3.9, 0.012), bevel=False)
+    text("M_BloodWrite", "HE TOOK THEM ALL", (16.68, -0.5, 2.6), re, ue, 0.14, jitter=0.3, drips=2)
+    poster((13.22, 11.0, 1.5), rw, uw)
+    poster((16.68, -9.0, 1.5), re, ue)
+    box("M_Cork", (13.215, -16.0, 1.6), (0.025, 2.4, 0.9))
+    for k in range(6):
+        decal("M_Paper", (13.235, -16.9 + k * 0.36, 1.6 + R.uniform(-0.25, 0.25)), rw, uw, 0.21, 0.28, off=0.0, rot=R.uniform(-0.2, 0.2))
+    for y in (-14.5, 6.0):                                            # benches
+        box("M_WoodLight", (13.45, y, 0.45), (0.4, 1.6, 0.05))
+        for dy in (-0.7, 0.7):
+            box("M_Metal", (13.45, y + dy, 0.22), (0.35, 0.05, 0.44))
+    trash_can((16.3, -13.0, 0), fallen=True)
+    trash_can((13.5, 2.6, 0))
+    for k in range(12):
+        box(R.choice(["M_Ceiling", "M_Concrete"]), (R.uniform(13.5, 16.3), R.uniform(-14.0, -6.0), 0.02),
+            (R.uniform(0.1, 0.45), R.uniform(0.1, 0.45), R.uniform(0.015, 0.05)))
+    for k in range(9):                                                # something was dragged into the nurse's room
+        a, b = Vector((14.2, -18.0)), Vector((16.4, -6.0))
+        p = a + (b - a) * (k + 0.5) / 9
+        d = (b - a).normalized()
+        floor_decal("M_BloodSmear", p.x, p.y, 1.4, 0.45, rot=math.atan2(d.y, d.x) + R.uniform(-0.12, 0.12), z=0.0025 + k * 0.0001)
+    floor_decal("M_BloodSplat", 14.2, -18.4, 1.3, 1.3)
+    decal("M_BloodHand", (16.68, -7.0, 1.2), re, ue, 0.22, 0.22, rot=0.4)
+    decal("M_BloodHand", (16.68, -6.9, 0.9), re, ue, 0.22, 0.22, rot=-0.2)
+    for k in range(16):
+        floor_decal("M_Paper", R.uniform(13.4, 16.4), R.uniform(-23.0, 13.0), 0.21, 0.28, z=0.003 + k * 0.0001)
+    floor_decal("M_Puddle", 15.2, 9.0, 1.2, 1.6)
+    box("M_Metal", (14.95, -6.0, 3.3), (0.6, 38.0, 0.35), bevel=False)
+    # the exit, chained shut, now at the far end
+    for s in (-1, 1):
+        box("M_DoorMetal", (14.95 + s * 0.46, 13.975, 1.15), (0.9, 0.05, 2.3))
+        cyl("M_Chrome", (14.95 + s * 0.08, 13.93, 1.05), (14.95 + s * 0.8, 13.93, 1.05), 0.022, seg=8)
+        for xx in (0.08, 0.8):
+            cyl("M_Chrome", (14.95 + s * xx, 13.95, 1.05), (14.95 + s * xx, 13.93, 1.05), 0.03, seg=8)
+    box("M_DoorMetal", (14.95, 13.99, 2.33), (1.9, 0.03, 0.06))
+    for k in range(13):
+        x = 14.95 - 0.42 + k * 0.07
+        z = 1.05 - 0.09 * math.sin(math.pi * k / 12)
+        torus("M_Rust", (x, 13.9, z), (1, 0, 0), (0, 0, 1) if k % 2 else (0, 1, 0), 0.035, 0.008)
+    box("M_Rust", (14.95, 13.89, 0.88), (0.07, 0.04, 0.09))
+    rn, un = wall_frame((0, -1, 0))
+    box("M_ExitBox", (14.95, 13.94, 2.62), (0.55, 0.08, 0.22))
+    text("M_ExitText", "EXIT", (14.95, 13.895, 2.62), rn, un, 0.13, jitter=0.0, spacing=0.75)
+    marker("LX_Exit", (14.95, 13.6, 2.55))
+    text("M_BloodWrite", "NO WAY OUT", (14.95, 13.948, 1.6), rn, un, 0.2, jitter=0.25, drips=2)
+
+    # ------------------------------------------------------------ south hall (C) with lockers
+    room("HallC")
+    floor("M_FloorHall", -6.0, 13.0, -24.0, -20.5)
+    ceiling(-6.0, 13.0, -24.0, -20.5, 3.0, holes={(2, -38), (11, -37)},
+            fixtures=[(-3.6, -22.25, "on", "C1"), (0.6, -22.25, "off"), (4.8, -22.25, "on", "C2"), (9.0, -22.25, "hang")])
+    wall('x', -20.5, -20.3, -6.2, 3.5, 0, 3.6, holes=[(-2.2, -1.2, 0, 2.2)], neg=hc, pos=c5, reveal=("M_WoodDark", "HallC"))
+    wall('x', -20.5, -20.3, 3.5, 13.2, 0, 3.6, holes=[(7.8, 8.8, 0, 2.2)], neg=hc, pos=c6, reveal=("M_WoodDark", "HallC"))
+    wall('x', -24.2, -24.0, -6.2, 16.9, 0, 3.6, holes=[(1.0, 3.0, 0, 2.4), (9.0, 11.0, 0, 2.4)], neg=cafe, pos=hc, reveal=hc)
+    wall('y', -6.2, -6.0, -24.2, -20.3, 0, 3.6, holes=[(-23.2, -21.4, 1.0, 2.4)], neg=out, pos=hc, reveal=hc)
+    window('y', -6.2, -6.0, -23.2, -21.4, 1.0, 2.4, (1, 0, 0), "boarded")
+    baseboard('x', -20.5, -6.0, 13.0, -1, gaps=[(-2.27, -1.13), (7.73, 8.87)])
+    baseboard('x', -24.0, -6.0, 16.7, 1, gaps=[(1.0, 3.0), (9.0, 11.0)])
+    casing('x', -20.5, -2.2, -1.2, 2.2, -1)
+    casing('x', -20.5, 7.8, 8.8, 2.2, -1)
+    door((-2.18, -20.4, 0.0), 0.96, 2.18, 0.0, -75, window=True)
+    door((7.82, -20.4, 0.0), 0.96, 2.18, 0.0, 0, window=True)
+    for x0, x1 in ((1.0, 3.0), (9.0, 11.0)):                          # cafeteria double doors, one hanging open
+        door((x0, -24.1, 0.0), 0.98, 2.3, 0.0, 80 if x0 < 5 else 0, mat="M_DoorMetal", window=True)
+        door((x1, -24.1, 0.0), 0.98, 2.3, math.pi, -95 if x0 < 5 else 0, mat="M_DoorMetal", window=True)
+    lockers(-5.6, 16, -24.0, {2: 100, 9: 60, 13: 85}, missing={6})
+    lockers(3.3, 14, -24.0, {4: 95, 10: 40}, missing={12})
+    lockers(11.3, 4, -24.0, {1: 70})
+    rn, un = wall_frame((0, -1, 0))
+    rs, us = wall_frame((0, 1, 0))
+    for txt, x, s in (("105", -0.9, 0.07), ("106", 9.1, 0.07)):
+        box("M_Chrome", (x, -20.505, 1.65), (len(txt) * s * 0.75 + 0.06, 0.008, s * 1.6), bevel=False)
+        text("M_Black", txt, (x, -20.51, 1.65), rn, un, s, jitter=0.0)
+    poster((-4.0, -20.53, 1.5), rn, un)
+    poster((5.5, -20.53, 1.5), rn, un)
+    text("M_BloodWrite", "LUNCH IS OVER", (6.0, -23.53, 2.25), rs, us, 0.15, jitter=0.3, drips=2)
+    for k in range(12):
+        floor_decal("M_Paper", R.uniform(-5.5, 12.5), R.uniform(-23.4, -20.9), 0.21, 0.28, z=0.003 + k * 0.0001)
+    floor_decal("M_BloodSplat", 2.0, -22.5, 1.0, 1.0)
+
+    # ------------------------------------------------------------ classroom 105
+    room("C105")
+    floor("M_FloorHall", -6.0, 3.4, -20.3, -12.3)
+    ceiling(-6.0, 3.4, -20.3, -12.3, 3.0, holes={(-3, -32)},
+            fixtures=[(-3.6, -17.4, "on", "D1"), (0.8, -17.4, "off"), (-3.6, -14.7, "off"), (0.8, -14.7, "on", "D2")])
+    wall('y', -6.2, -6.0, -20.5, -12.1, 0, 3.6, holes=[(-19.0, -17.2, 0.9, 2.5), (-15.0, -13.2, 0.9, 2.5)], neg=out, pos=c5, reveal=c5)
+    wall('x', -12.3, -12.1, -6.2, 3.5, 0, 3.6, holes=[(-4.6, -2.8, 0.9, 2.5), (-0.8, 1.0, 0.9, 2.5)], neg=c5, pos=out, reveal=c5)
+    wall('y', 3.4, 3.6, -20.3, -12.3, 0, 3.6, neg=c5, pos=c6)
+    window('y', -6.2, -6.0, -19.0, -17.2, 0.9, 2.5, (1, 0, 0), "intact")
+    window('y', -6.2, -6.0, -15.0, -13.2, 0.9, 2.5, (1, 0, 0), "broken")
+    window('x', -12.3, -12.1, -4.6, -2.8, 0.9, 2.5, (0, -1, 0), "intact")
+    window('x', -12.3, -12.1, -0.8, 1.0, 0.9, 2.5, (0, -1, 0), "intact")
+    re, ue = wall_frame((-1, 0, 0))
+    yb, zb, wb, hb_ = -16.3, 1.5, 4.0, 1.2
+    poly("M_Chalkboard", [(3.38, yb + wb / 2, zb - hb_ / 2), (3.38, yb - wb / 2, zb - hb_ / 2), (3.38, yb - wb / 2, zb + hb_ / 2), (3.38, yb + wb / 2, zb + hb_ / 2)],
+         nrm=(-1, 0, 0), uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    box("M_WoodDark", (3.33, yb, zb - hb_ / 2 - 0.05), (0.08, wb, 0.025))
+    text("M_Chalk", "WHERE IS EVERYONE", (3.375, yb, zb + 0.3), re, ue, 0.12, jitter=0.25)
+    text("M_Chalk", "HIDE", (3.375, yb + 0.9, zb - 0.2), re, ue, 0.3, jitter=0.3)
+    for i, x in enumerate((-4.4, -2.9, -1.4, 0.1)):
+        for j, y in enumerate((-14.0, -15.6, -17.2)):
+            jr = R.uniform(-0.15, 0.15)
+            desk((x + R.uniform(-0.1, 0.1), y + R.uniform(-0.1, 0.1), 0), math.pi + jr, fallen=(i, j) in ((2, 1), (0, 2)))
+            if (i, j) != (3, 0):
+                chair((x - 0.48, y, 0), math.pi + jr + R.uniform(-0.3, 0.3), fallen=(i, j) == (1, 1))
+    box("M_WoodDark", (2.3, -19.3, 0.76), (1.4, 0.8, 0.04))
+    box("M_WoodDark", (2.3, -19.3, 0.37), (1.3, 0.7, 0.72))
+    books((2.0, -19.3, 0.78), 0.0, 6)
+    clock((3.38, -14.0, 2.55), re, ue)
+    trash_can((-5.5, -19.8, 0))
+    floor_decal("M_BloodSplat", -1.0, -16.0, 1.4, 1.4)
+    for k in range(10):
+        floor_decal("M_Paper", R.uniform(-5.5, 2.8), R.uniform(-19.8, -12.8), 0.21, 0.28, z=0.003 + k * 0.0001)
+
+    # ------------------------------------------------------------ classroom 106 (barricaded)
+    room("C106")
+    floor("M_FloorHall", 3.6, 13.0, -20.3, -12.3)
+    ceiling(3.6, 13.0, -20.3, -12.3, 3.0, holes={(14, -31), (15, -31), (16, -26)},
+            fixtures=[(6.0, -17.4, "off"), (10.4, -17.4, "on", "E1"), (6.0, -14.7, "hang"), (10.4, -14.7, "off")])
+    wall('x', -12.3, -12.1, 3.5, 13.2, 0, 3.6, holes=[(5.0, 6.8, 0.9, 2.5), (9.0, 10.8, 0.9, 2.5)], neg=c6, pos=out, reveal=c6)
+    window('x', -12.3, -12.1, 5.0, 6.8, 0.9, 2.5, (0, -1, 0), "boarded")
+    window('x', -12.3, -12.1, 9.0, 10.8, 0.9, 2.5, (0, -1, 0), "broken")
+    rw, uw = wall_frame((1, 0, 0))
+    poly("M_Chalkboard", [(3.62, -18.3, 0.9), (3.62, -14.3, 0.9), (3.62, -14.3, 2.1), (3.62, -18.3, 2.1)], nrm=(1, 0, 0), uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    for g in range(7):
+        for k in range(5):
+            y0 = -18.0 + g * 0.3 + k * 0.04
+            if k < 4:
+                box("M_Chalk", (3.625, y0, 1.6), (0.002, 0.008, 0.18), bevel=False)
+            else:
+                box("M_Chalk", size=(0.002, 0.008, 0.22), M=T(3.625, y0 - 0.08, 1.6) @ Rx(1.0), bevel=False)
+    text("M_Chalk", "DAY 23", (3.625, -15.3, 1.9), rw, uw, 0.12, jitter=0.2)
+    for k in range(9):                                                # desks piled against the door
+        desk((R.uniform(7.0, 9.6), R.uniform(-19.9, -18.3), R.choice([0.0, 0.0, 0.0, 0.4])), R.uniform(0, 6.3), fallen=R.random() < 0.6)
+    for k in range(6):
+        chair((R.uniform(6.5, 10.0), R.uniform(-19.8, -17.8), R.choice([0.0, 0.0, 0.45])), R.uniform(0, 6.3), fallen=R.random() < 0.5)
+    for i, x in enumerate((5.2, 7.0, 8.8, 10.6)):
+        for j, y in enumerate((-13.6, -15.2)):
+            desk((x, y, 0), R.uniform(-0.2, 0.2), fallen=(i, j) == (1, 0))
+    box("M_Porcelain", (11.2, -14.6, 0.08), (1.9, 0.8, 0.16))         # a sleeping bag / someone hid here
+    floor_decal("M_BloodSplat", 11.0, -14.4, 1.6, 1.4)
+    floor_decal("M_Puddle", 6.0, -16.5, 1.3, 1.0)
+
+    # ------------------------------------------------------------ cafeteria
+    room("Cafe")
+    floor("M_FloorHall", -6.0, 16.7, -38.0, -24.2)
+    fx = []
+    for i, x in enumerate((-3.0, 2.4, 7.8, 13.2)):
+        for j, y in enumerate((-27.0, -31.4, -35.6)):
+            st = "on" if (i + j) % 3 == 0 else ("flick" if (i, j) == (2, 1) else ("hang" if (i, j) == (3, 2) else "off"))
+            fx.append((x, y, st, "Cafe" if st == "flick" else "F%d%d" % (i, j)) if st in ("on", "flick") else (x, y, st))
+    ceiling(-6.0, 16.7, -38.0, -24.2, 3.0, holes={(-1, -50), (0, -50), (20, -60), (26, -44)}, fixtures=fx)
+    wall('y', -6.2, -6.0, -38.2, -24.2, 0, 3.6, holes=[(-35.0, -33.0) + win, (-30.0, -28.0) + win], neg=out, pos=cafe, reveal=cafe)
+    wall('y', 16.7, 16.9, -38.2, -24.2, 0, 3.6, holes=[(-35.0, -33.0) + win, (-30.0, -28.0) + win], neg=cafe, pos=out, reveal=cafe)
+    wall('x', -38.2, -38.0, -6.2, 16.9, 0, 3.6, holes=[(-2.0, 0.0) + win, (3.0, 5.0) + win, (8.0, 10.0) + win, (13.0, 15.0) + win], neg=out, pos=cafe, reveal=cafe)
+    for (a, b) in ((-35.0, -33.0), (-30.0, -28.0)):
+        window('y', -6.2, -6.0, a, b, 1.0, 2.5, (1, 0, 0), "intact")
+        window('y', 16.7, 16.9, a, b, 1.0, 2.5, (-1, 0, 0), "broken" if a < -32 else "intact")
+    for k, (a, b) in enumerate(((-2.0, 0.0), (3.0, 5.0), (8.0, 10.0), (13.0, 15.0))):
+        window('x', -38.2, -38.0, a, b, 1.0, 2.5, (0, 1, 0), ("intact", "boarded", "intact", "broken")[k])
+    for i, x in enumerate((1.5, 9.5)):
+        for j, y in enumerate((-27.5, -30.6, -33.7)):
+            cafe_table((x, y, 0), 0.0 + R.uniform(-0.08, 0.08), fallen=(i, j) in ((0, 2), (1, 0)))
+    box("M_Counter", (-5.3, -31.0, 0.45), (0.9, 9.0, 0.9))           # serving counter and sneeze guard
+    box("M_Metal", (-5.3, -31.0, 0.92), (0.95, 9.1, 0.04))
+    poly("M_Glass", [(-4.82, -35.4, 1.05), (-4.82, -26.6, 1.05), (-4.82, -26.6, 1.45), (-4.82, -35.4, 1.45)], nrm=(1, 0, 0), uvs=[(0, 0)] * 4)
+    for k in range(9):
+        box("M_Metal", (-5.3, -34.8 + k * 0.95, 0.96), (0.5, 0.8, 0.05))
+    box("M_Red", (15.9, -37.2, 0.95), (0.9, 0.7, 1.9))                # vending machine with a dead glow
+    box("M_LightOff", (15.44, -37.2, 1.25), (0.02, 0.55, 0.9))
+    for _ in range(22):                                               # trays and plates on the floor
+        p = Vector((R.uniform(-3.5, 15.5), R.uniform(-37.4, -24.8)))
+        box(R.choice(["M_Plastic", "M_Metal"]), size=(0.45, 0.32, 0.02), M=T(p.x, p.y, 0.012) @ Rz(R.uniform(0, 6.3)), bevel=False)
+    rs, us = wall_frame((0, 1, 0))
+    box("M_Chalkboard", (5.3, -37.97, 2.0), (3.0, 0.03, 1.0))
+    text("M_Chalk", "MENU", (5.3, -37.95, 2.3), rs, us, 0.16, jitter=0.1)
+    text("M_Chalk", "TUESDAY: YOU", (5.3, -37.95, 1.85), rs, us, 0.12, jitter=0.25)
+    text("M_BloodWrite", "SECONDS?", (-5.98, -29.0, 2.2), wall_frame((1, 0, 0))[0], wall_frame((1, 0, 0))[1], 0.18, jitter=0.3, drips=3)
+    for k in range(8):
+        a, b = Vector((2.0, -25.0)), Vector((12.0, -35.0))
+        p = a + (b - a) * (k + 0.5) / 8
+        d = (b - a).normalized()
+        floor_decal("M_BloodSmear", p.x, p.y, 1.5, 0.5, rot=math.atan2(d.y, d.x) + R.uniform(-0.12, 0.12), z=0.0025 + k * 0.0001)
+    floor_decal("M_BloodSplat", 12.4, -35.4, 2.2, 2.0)
+    floor_decal("M_Puddle", 4.0, -32.0, 2.0, 1.4)
+    marker("AXE_4", (-5.2, -29.5, 1.0))
+
+    # ------------------------------------------------------------ library
+    room("Lib")
+    floor("M_FloorHall", 7.7, 13.0, 1.95, 14.0)
+    ceiling(7.7, 13.0, 1.95, 14.0, 3.0, holes={(17, 16)}, fixtures=[(9.6, 5.0, "on", "L1"), (9.6, 9.0, "off"), (9.6, 12.4, "on", "L2")])
+    wall('y', 7.5, 7.7, 1.75, 14.2, 0, 3.6, neg=out, pos=lib)
+    wall('x', 14.0, 14.2, 7.5, 13.2, 0, 3.6, holes=[(8.5, 10.0) + win, (11.0, 12.5) + win], neg=lib, pos=out, reveal=lib)
+    window('x', 14.0, 14.2, 8.5, 10.0, 1.0, 2.5, (0, -1, 0), "intact")
+    window('x', 14.0, 14.2, 11.0, 12.5, 1.0, 2.5, (0, -1, 0), "boarded")
+    for k, y in enumerate((3.4, 5.4, 7.4, 9.6, 11.6)):
+        shelf((9.0, y, 0.0), 0.0, length=2.3, fallen=(k == 2))
+    for y in (3.0, 6.5, 10.5):
+        shelf((7.9, y, 0.0), -math.pi / 2, length=2.4)
+    box("M_WoodLight", (11.7, 12.6, 0.75), (1.4, 0.8, 0.04))
+    box("M_WoodDark", (11.7, 12.6, 0.37), (1.3, 0.7, 0.72))
+    books((11.5, 12.6, 0.77), 0.3, 7)
+    rw, uw = wall_frame((1, 0, 0))
+    text("M_BloodWrite", "QUIET", (7.71, 8.5, 2.5), rw, uw, 0.22, jitter=0.3, drips=2)
+    floor_decal("M_BloodSplat", 10.8, 7.6, 1.2, 1.2)
+    marker("AXE_5", (11.4, 12.4, 1.0))
+
+    # ------------------------------------------------------------ principal's office
+    room("Office")
+    floor("M_FloorHall", 16.9, 23.0, 3.0, 10.0)
+    ceiling(16.9, 23.0, 3.0, 10.0, 3.0, fixtures=[(19.4, 6.5, "on", "O1")])
+    wall('x', 2.8, 3.0, 16.7, 23.2, 0, 3.6, neg=out, pos=off)
+    wall('x', 10.0, 10.2, 16.7, 23.2, 0, 3.6, holes=[(19.0, 21.0) + win], neg=off, pos=out, reveal=off)
+    wall('y', 23.0, 23.2, 2.8, 10.2, 0, 3.6, neg=off, pos=out)
+    window('x', 10.0, 10.2, 19.0, 21.0, 1.0, 2.5, (0, -1, 0), "intact")
+    box("M_WoodDark", (21.0, 6.5, 0.76), (1.0, 2.0, 0.05))
+    box("M_WoodDark", (21.0, 6.5, 0.37), (0.95, 1.9, 0.72))
+    chair((21.8, 6.5, 0), 0.0, mat="M_Rubber")
+    box("M_Black", (20.8, 6.0, 0.8), (0.2, 0.3, 0.06))                # phone
+    for k in range(3):
+        box("M_Locker", (22.7, 3.6 + k * 0.6, 0.7), (0.5, 0.55, 1.4))
+    poster((22.98, 8.6, 1.6), *wall_frame((-1, 0, 0)), missing=False)
+    decal("M_BloodHand", (21.0, 6.0, 0.787), (1, 0, 0), (0, 1, 0), 0.22, 0.22, off=0.0)
+    for k in range(10):
+        floor_decal("M_Paper", R.uniform(17.3, 22.5), R.uniform(3.4, 9.6), 0.21, 0.28, z=0.003 + k * 0.0001)
+
+    # ------------------------------------------------------------ nurse's room
+    room("Nurse")
+    floor("M_FloorBath", 16.9, 23.0, -12.0, -4.0)
+    ceiling(16.9, 23.0, -12.0, -4.0, 3.0, fixtures=[(19.4, -6.5, "off"), (19.4, -10.0, "on", "N1")])
+    wall('x', -12.2, -12.0, 16.7, 23.2, 0, 3.6, neg=out, pos=nur)
+    wall('x', -4.0, -3.8, 16.7, 23.2, 0, 3.6, neg=nur, pos=out)
+    wall('y', 23.0, 23.2, -12.2, -3.8, 0, 3.6, holes=[(-9.0, -7.0) + win], neg=nur, pos=out, reveal=nur)
+    window('y', 23.0, 23.2, -9.0, -7.0, 1.0, 2.5, (-1, 0, 0), "boarded")
+    for y in (-5.2, -7.6, -10.6):
+        cot((21.6, y, 0.0), 0.0)
+    box("M_Metal", (17.3, -11.4, 1.0), (0.5, 0.9, 2.0))               # medicine cabinet
+    poly("M_Glass", [(17.56, -11.8, 1.1), (17.56, -11.0, 1.1), (17.56, -11.0, 1.9), (17.56, -11.8, 1.9)], nrm=(1, 0, 0), uvs=[(0, 0)] * 4)
+    re, ue = wall_frame((-1, 0, 0))
+    text("M_Red", "+", (22.98, -5.2, 2.2), re, ue, 0.4, jitter=0.0)
+    floor_decal("M_BloodSplat", 21.4, -7.6, 1.8, 1.6)
+    floor_decal("M_BloodSplat", 18.2, -6.2, 1.0, 1.0)
+    decal("M_BloodHand", (22.98, -7.0, 1.1), re, ue, 0.22, 0.22, rot=0.3)
+
+    # ------------------------------------------------------------ outside: roofs over the new wing, courtyard
+    room("Out")
+    for (x0, y0, x1, y1) in ((13.0, -24.2, 16.9, 14.2), (-6.2, -24.2, 13.2, -20.3), (-6.2, -20.5, 13.2, -12.1), (-6.2, -38.2, 16.9, -24.0),
+                             (7.5, 1.75, 13.2, 14.2), (16.7, 2.8, 23.2, 10.2), (16.7, -12.2, 23.2, -3.8)):
+        box("M_Concrete", ((x0 + x1) / 2, (y0 + y1) / 2, 3.7), (x1 - x0, y1 - y0, 0.2), bevel=False)
+    for p, h, s in (((26.0, -20.0, 0), 8.0, 21), ((28.0, 4.0, 0), 9.0, 22), ((-10.0, -30.0, 0), 7.5, 23), ((22.0, -44.0, 0), 8.5, 24),
+                    ((-12.0, -44.0, 0), 7.0, 25), ((30.0, 16.0, 0), 7.0, 26)):
+        dead_tree(p, h, s)
+
+    # ------------------------------------------------------------ probes, light volumes, window blockers
+    for name, lo, hi in (("VOL_HallB", (13.0, -24.0, 0.0), (16.7, 14.0, 3.0)), ("VOL_HallC", (-6.0, -24.0, 0.0), (13.0, -20.5, 3.0)),
+                         ("VOL_C105", (-6.0, -20.3, 0.0), (3.4, -12.3, 3.0)), ("VOL_C106", (3.6, -20.3, 0.0), (13.0, -12.3, 3.0)),
+                         ("VOL_Cafe", (-6.0, -38.0, 0.0), (16.7, -24.2, 3.0)), ("VOL_Lib", (7.7, 1.95, 0.0), (13.0, 14.0, 3.0)),
+                         ("VOL_Office", (16.9, 3.0, 0.0), (23.0, 10.0, 3.0)), ("VOL_Nurse", (16.9, -12.0, 0.0), (23.0, -4.0, 3.0))):
+        solo_box(name, "M_Void", lo, hi)
+    blockers = [((13.0, a, 1.0), (13.2, b, 2.5)) for a, b in ((-10.5, -8.5), (-6.5, -4.5))] + \
+               [((16.7, a, 1.0), (16.9, b, 2.5)) for a, b in ((-20.5, -18.5), (-16.5, -14.5), (11.2, 13.0))] + \
+               [((-6.2, -23.2, 1.0), (-6.0, -21.4, 2.4)), ((-6.2, -19.0, 0.9), (-6.0, -17.2, 2.5)), ((-6.2, -15.0, 0.9), (-6.0, -13.2, 2.5))] + \
+               [((a, -12.3, 0.9), (b, -12.1, 2.5)) for a, b in ((-4.6, -2.8), (-0.8, 1.0), (5.0, 6.8), (9.0, 10.8))] + \
+               [((-6.2, a, 1.0), (-6.0, b, 2.5)) for a, b in ((-35.0, -33.0), (-30.0, -28.0))] + \
+               [((16.7, a, 1.0), (16.9, b, 2.5)) for a, b in ((-35.0, -33.0), (-30.0, -28.0))] + \
+               [((a, -38.2, 1.0), (b, -38.0, 2.5)) for a, b in ((-2.0, 0.0), (3.0, 5.0), (8.0, 10.0), (13.0, 15.0))] + \
+               [((a, 14.0, 1.0), (b, 14.2, 2.5)) for a, b in ((8.5, 10.0), (11.0, 12.5))] + \
+               [((19.0, 10.0, 1.0), (21.0, 10.2, 2.5)), ((23.0, -9.0, 1.0), (23.2, -7.0, 2.5))]
+    for i, (lo, hi) in enumerate(blockers):
+        solo_box("COL_W%d" % i, "M_Void", lo, hi)
+
+
 IMGS = save_textures()
 MAT = build_materials(IMGS)
 build()
+build_wing()
 flush()
 for ob in bpy.data.objects:
     ob.select_set(ob.type in ('MESH', 'EMPTY'))

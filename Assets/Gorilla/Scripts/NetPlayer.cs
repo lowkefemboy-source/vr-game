@@ -41,9 +41,42 @@ public class NetPlayer : NetworkBehaviour
     [Networked] public PlayerRef RippedBy { get; set; }
     [Networked] public byte RippedHand { get; set; }
     [Networked] public TickTimer Regrow { get; set; }
+    [Networked] public NetworkString<_16> Name { get; set; }
 
     public static readonly List<NetPlayer> All = new List<NetPlayer>();
     public static NetPlayer Local { get; private set; }
+
+    /// <summary>Your name (set on the computer), shown above your head to the others.</summary>
+    public static string LocalName
+    {
+        get
+        {
+            if (string.IsNullOrEmpty(s_Name))
+            {
+                s_Name = PlayerPrefs.GetString("name", "");
+                if (s_Name.Length == 0)
+                {
+                    s_Name = "GORILLA" + Random.Range(100, 1000);
+                    PlayerPrefs.SetString("name", s_Name);
+                }
+            }
+            return s_Name;
+        }
+        set
+        {
+            s_Name = string.IsNullOrEmpty(value) ? s_Name : value.ToUpperInvariant();
+            PlayerPrefs.SetString("name", s_Name);
+            PlayerPrefs.Save();
+        }
+    }
+    static string s_Name;
+
+    TextMesh m_Tag;
+    GameHud m_Hud;
+    bool m_WasForced;
+    float m_ShiftUntil, m_ShiftReady;
+    GameState.Mode m_LastMode = (GameState.Mode)255;
+    GameState.Phase m_LastPhase;
 
     // the owner's own rig
     ApeLocomotion m_Loco;
@@ -80,13 +113,86 @@ public class NetPlayer : NetworkBehaviour
             if (avatarRoot) avatarRoot.gameObject.SetActive(false);    // you see your own body, not this copy
             GorillaNPC.LocalRipped += OnLocalNpcRip;
             GorillaNPC.LocalCrushed += OnLocalNpcCrush;
+            GorillaNPC.LocalSpot += OnLocalNpcSpot;
+            if (m_Loco) m_Hud = GameHud.Create(m_Loco.head);
             Copy();
         }
         else
         {
             m_Hit = new NetBodyPart[3];
             for (int i = 0; i < 3; i++) m_Hit[i] = NetBodyPart.Create(this, 1 << i);
+            var tag = new GameObject("Name Tag");
+            tag.transform.SetParent(transform, false);
+            m_Tag = tag.AddComponent<TextMesh>();
+            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            m_Tag.font = font;
+            tag.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+            m_Tag.fontSize = 48;
+            m_Tag.characterSize = 0.012f;
+            m_Tag.anchor = TextAnchor.LowerCenter;
+            m_Tag.alignment = TextAlignment.Center;
+            m_Tag.color = new Color(1f, 1f, 1f, 0.85f);
         }
+    }
+
+    // Owner: the game mode picks the monster, the shapeshifter shifts with the right stick, the HUD says what's up.
+    void Update()
+    {
+        if (Object == null || !Object.IsValid || !HasStateAuthority) return;
+        var gs = GameState.Instance;
+        var me = Object.StateAuthority;
+        bool forced = gs && gs.CurrentMode != GameState.Mode.Casual;
+        bool shifter = gs && gs.IsShapeshifter(me);
+        if (shifter)
+        {
+            var dev = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+            if (dev.isValid && dev.TryGetFeatureValue(CommonUsages.primary2DAxisClick, out bool click) && click && Time.time >= m_ShiftReady)
+            {
+                m_ShiftUntil = Time.time + GameState.ShiftSeconds;
+                m_ShiftReady = m_ShiftUntil + GameState.ShiftCooldown;
+            }
+        }
+        else m_ShiftUntil = 0f;
+        if (m_Role)
+        {
+            m_Role.lockedByMode = forced;
+            if (forced)
+            {
+                bool want = gs.ModeSaysMonster(me) || (shifter && Time.time < m_ShiftUntil);
+                if (m_Role.isMonster != want) m_Role.SetMonster(want, false);
+            }
+            else if (m_WasForced) m_Role.SetMonster(PlayerPrefs.GetInt("monster", 0) == 1, false);
+            m_WasForced = forced;
+        }
+        if (!m_Hud) return;
+        if (!gs || gs.CurrentMode == GameState.Mode.Casual)
+        {
+            m_Hud.Line = "";
+            m_LastMode = gs ? gs.CurrentMode : (GameState.Mode)255;
+            return;
+        }
+        if (gs.CurrentMode != m_LastMode || gs.CurrentPhase != m_LastPhase)
+        {
+            m_LastMode = gs.CurrentMode;
+            m_LastPhase = gs.CurrentPhase;
+            m_Hud.Flash(gs.Banner.ToString(), 4f);
+            m_ShiftReady = 0f;
+        }
+        string clock = gs.CurrentMode == GameState.Mode.Infection ? "" : "  " + Clock(gs.SecondsLeft);
+        string line;
+        if (gs.CurrentPhase == GameState.Phase.Ended) line = gs.Banner.ToString();
+        else if (shifter)
+            line = Time.time < m_ShiftUntil ? "SHIFTED " + Mathf.CeilToInt(m_ShiftUntil - Time.time) + "s" :
+                   Time.time >= m_ShiftReady ? "SHAPESHIFTER: CLICK RIGHT STICK" : "SHIFT AGAIN IN " + Mathf.CeilToInt(m_ShiftReady - Time.time) + "s";
+        else if (gs.ModeSaysMonster(me)) line = "YOU ARE THE MONSTER";
+        else line = gs.CurrentMode == GameState.Mode.Shapeshifter ? "SOMEONE HERE IS NOT A GORILLA" : "DON'T GET RIPPED";
+        m_Hud.Line = GameState.ModeNames[(int)gs.CurrentMode] + clock + "\n" + line;
+    }
+
+    static string Clock(float s)
+    {
+        int t = Mathf.Max(0, Mathf.CeilToInt(s));
+        return (t / 60) + ":" + (t % 60).ToString("00");
     }
 
     public override void Despawned(NetworkRunner runner, bool hasState)
@@ -97,7 +203,11 @@ public class NetPlayer : NetworkBehaviour
             Local = null;
             GorillaNPC.LocalRipped -= OnLocalNpcRip;
             GorillaNPC.LocalCrushed -= OnLocalNpcCrush;
+            GorillaNPC.LocalSpot -= OnLocalNpcSpot;
             ApplyToLocalBody(0);                                       // leaving the room puts you back together
+            if (m_Role && m_WasForced) m_Role.SetMonster(PlayerPrefs.GetInt("monster", 0) == 1, false);
+            if (m_Role) m_Role.lockedByMode = false;
+            if (m_Hud) Destroy(m_Hud.gameObject);
         }
         if (m_Hit != null)
             foreach (var h in m_Hit)
@@ -142,6 +252,8 @@ public class NetPlayer : NetworkBehaviour
         }
         HoldLeft = m_LeftGrab && m_LeftGrab.HoldingGore;
         HoldRight = m_RightGrab && m_RightGrab.HoldingGore;
+        string name = LocalName;
+        if (Name.ToString() != name) Name = name;
     }
 
     ApeAvatar LocalAvatar()
@@ -195,6 +307,14 @@ public class NetPlayer : NetworkBehaviour
         var av = Shown;
         if (!av || !av.Bone(0)) return;
         float s = avatarRoot ? avatarRoot.lossyScale.x : 1f;
+        if (m_Tag)
+        {
+            var cam = Camera.main;
+            m_Tag.text = Name.ToString();
+            m_Tag.transform.position = head.position + Vector3.up * 0.32f * s;
+            if (cam) m_Tag.transform.rotation = Quaternion.LookRotation(m_Tag.transform.position - cam.transform.position);
+            m_Tag.gameObject.SetActive((m_Shown & 1) == 0);
+        }
         byte gone = (byte)(m_Shown | m_Predicted);
         m_Hit[0].Place(head.position - head.forward * 0.03f * s, head.position, 0.15f * s, (gone & 1) == 0);
         for (int k = 0; k < 2; k++)
@@ -345,6 +465,7 @@ public class NetPlayer : NetworkBehaviour
         Crushed = crush;
         Ripped |= bit;
         Regrow = TickTimer.CreateFromSeconds(Runner, (Ripped & 1) != 0 ? respawnSeconds : regrowSeconds);
+        if (bit == 1 && GameState.Instance) GameState.Instance.RPC_Killed(Object.StateAuthority, by);   // the round keeps score
     }
 
     // ------------------------------------------------------------------ the gore gorilla, shared
@@ -360,6 +481,21 @@ public class NetPlayer : NetworkBehaviour
     void OnLocalNpcCrush(GorillaNPC npc, GorePart part)
     {
         if (Object && Object.IsValid) RPC_NpcCrush();
+    }
+
+    void OnLocalNpcSpot(GorillaNPC npc, int index, HandGrabber by)
+    {
+        if (!Object || !Object.IsValid || index < 0) return;
+        RPC_NpcSpot((byte)index, (byte)(by && by.node == XRNode.RightHand ? 1 : 0));
+    }
+
+    [Rpc(RpcSources.StateAuthority, RpcTargets.Proxies)]
+    public void RPC_NpcSpot(byte index, byte hand)
+    {
+        var npc = GorillaNPC.Any;
+        if (!npc) return;
+        Transform h = hand == 0 ? leftHand : rightHand;
+        npc.RemoteSpot(index, h, () => Object && Object.IsValid && (hand == 0 ? (bool)HoldLeft : (bool)HoldRight));
     }
 
     [Rpc(RpcSources.StateAuthority, RpcTargets.Proxies)]
@@ -379,7 +515,7 @@ public class NetPlayer : NetworkBehaviour
 }
 
 /// <summary>Another player's head or arm: the monster can grab and pull it, squeeze it, punch it or chop it off.</summary>
-public class NetBodyPart : MonoBehaviour
+public class NetBodyPart : MonoBehaviour, IPullable
 {
     public NetPlayer owner;
     public int bit;                         // 1 head, 2 left arm, 4 right arm
