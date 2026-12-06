@@ -1130,6 +1130,55 @@ public class GorillaNPC : MonoBehaviour
         return rb;
     }
 
+    readonly Queue<GameObject> m_Wounds = new Queue<GameObject>();
+
+    /// <summary>
+    /// A raw wound where a hit landed, stuck to that body part so it moves with it: torn skin and wet meat,
+    /// bigger and deeper the harder the hit, bone showing through on a heavy one, a split gash on the worst,
+    /// bleeding for a while and spattering the floor. Used for the gorilla and for players.
+    /// </summary>
+    public GameObject Wound(Transform parent, Vector3 point, Vector3 normal, float amount)
+    {
+        if (!parent) return null;
+        float k = Mathf.Clamp01(amount / 70f);
+        float size = Mathf.Lerp(0.045f, 0.13f, k);
+        normal = normal.sqrMagnitude > 1e-6f ? normal.normalized : Vector3.up;
+        var w = new GameObject("Wound");
+        w.transform.SetParent(parent, true);
+        w.transform.SetPositionAndRotation(point, Quaternion.LookRotation(normal) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f)));
+        Vector3 ls = parent.lossyScale;
+        w.transform.localScale = new Vector3(1f / Mathf.Max(Mathf.Abs(ls.x), 1e-4f), 1f / Mathf.Max(Mathf.Abs(ls.y), 1e-4f), 1f / Mathf.Max(Mathf.Abs(ls.z), 1e-4f));
+        void Blob(PrimitiveType type, Material mat, Vector3 at, Vector3 scale, Quaternion rot)
+        {
+            var b = GameObject.CreatePrimitive(type);
+            Destroy(b.GetComponent<Collider>());
+            b.transform.SetParent(w.transform, false);
+            b.transform.localPosition = at;
+            b.transform.localRotation = rot;
+            b.transform.localScale = scale;
+            b.GetComponent<Renderer>().sharedMaterial = mat;
+            b.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+        }
+        Blob(PrimitiveType.Sphere, strandMaterial, new Vector3(0f, 0f, -size * 0.06f), new Vector3(size * 1.55f, size * 1.2f, size * 0.22f), Quaternion.identity);   // torn, bruised skin
+        Blob(PrimitiveType.Sphere, chunkMaterial, new Vector3(0f, 0f, size * 0.01f), new Vector3(size * 1.05f, size * 0.8f, size * 0.28f), Quaternion.identity);   // the meat underneath
+        if (k > 0.5f && boneMaterial)                                                                                       // bone showing through
+            Blob(PrimitiveType.Capsule, boneMaterial, new Vector3(size * 0.1f, 0f, size * 0.05f), new Vector3(size * 0.22f, size * 0.45f, size * 0.22f), Quaternion.Euler(0f, 90f, Random.Range(-40f, 40f)));
+        if (k > 0.8f)                                                                                                       // and a long split
+            Blob(PrimitiveType.Sphere, strandMaterial, new Vector3(0f, 0f, size * 0.03f), new Vector3(size * 2.4f, size * 0.32f, size * 0.3f), Quaternion.Euler(0f, 0f, Random.Range(0f, 180f)));
+        Bleed(w.transform, point, normal + Vector3.down * 0.3f, Mathf.Lerp(2.5f, 7f, k), k > 0.55f);
+        if (Physics.Raycast(point + normal * 0.05f, Vector3.down, out var hit, 3f, bloodHitLayers, QueryTriggerInteraction.Ignore))
+            Splat(hit.point, hit.normal, 0.6f + k, false);
+        PlayAt(GoreSound.Squelch, point, 0.45f + 0.45f * k, 1.15f, 0.03f);
+        m_Wounds.Enqueue(w);
+        while (m_Wounds.Count > 40)
+        {
+            var old = m_Wounds.Dequeue();
+            if (old) Destroy(old);
+        }
+        Destroy(w, 300f);
+        return w;
+    }
+
     /// <summary>A fist hit the gorilla. Only the monster's punches do damage; others just thump it.</summary>
     public void Punch(Collider hit, Vector3 point, Vector3 velocity, bool monster)
     {
@@ -1141,6 +1190,7 @@ public class GorillaNPC : MonoBehaviour
             if (rb && !rb.isKinematic) rb.AddForceAtPosition(velocity * 0.4f, point, ForceMode.Impulse);
             return;
         }
+        Wound(hit.transform, point, -velocity, velocity.magnitude * 9f);
         if (part && part.Attached)
         {
             part.Damage(velocity.magnitude * 9f, point, velocity.normalized);

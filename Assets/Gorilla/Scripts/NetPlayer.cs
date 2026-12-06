@@ -140,6 +140,7 @@ public class NetPlayer : NetworkBehaviour
     {
         if (Object == null || !Object.IsValid || !HasStateAuthority) return;
         FollowCarrier();
+        LateUpdateHurt();
         var gs = GameState.Instance;
         var me = Object.StateAuthority;
         bool forced = gs && gs.CurrentMode != GameState.Mode.Casual;
@@ -209,6 +210,9 @@ public class NetPlayer : NetworkBehaviour
             if (m_Role && m_WasForced) m_Role.SetMonster(PlayerPrefs.GetInt("monster", 0) == 1, false);
             if (m_Role) m_Role.lockedByMode = false;
             if (m_Hud) Destroy(m_Hud.gameObject);
+            if (m_Hurt) Destroy(m_Hurt);
+            foreach (var w in m_Wounds) if (w) Destroy(w);                // leaving heals you too
+            m_Wounds.Clear();
         }
         if (m_Hit != null)
             foreach (var h in m_Hit)
@@ -326,11 +330,60 @@ public class NetPlayer : NetworkBehaviour
         }
     }
 
+    readonly List<GameObject> m_Wounds = new List<GameObject>();
+    GameObject m_Hurt;
+    Material m_HurtMat;
+    float m_HurtAmount;
+
+    // The bone of this body nearest a hit on the head (1) or an arm (2 left, 4 right).
+    Transform NearestBone(ApeAvatar av, int bit, Vector3 point)
+    {
+        if (!av) return head;
+        int[] candidates = bit == 1 ? new[] { 0 } : bit == 2 ? new[] { 5, 1, 2 } : new[] { 6, 3, 4 };
+        Transform best = null;
+        foreach (int i in candidates)
+        {
+            var b = av.Bone(i);
+            if (b && (!best || (b.position - point).sqrMagnitude < (best.position - point).sqrMagnitude)) best = b;
+        }
+        return best ? best : head;
+    }
+
+    // You got hit: the view flashes red, harder the harder the hit.
+    void Hurt(float amount)
+    {
+        m_HurtAmount = Mathf.Clamp01(m_HurtAmount + amount / 110f);
+        if (m_Hurt || !m_Loco || !deathMaterial) return;
+        m_Hurt = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        m_Hurt.name = "Hurt Flash";
+        Destroy(m_Hurt.GetComponent<Collider>());
+        m_Hurt.transform.SetParent(m_Loco.head, false);
+        m_Hurt.transform.localPosition = new Vector3(0f, 0f, 0.09f);
+        m_Hurt.transform.localScale = new Vector3(0.6f, 0.6f, 1f);
+        m_HurtMat = new Material(deathMaterial);
+        var r = m_Hurt.GetComponent<MeshRenderer>();
+        r.sharedMaterial = m_HurtMat;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+    }
+
+    void LateUpdateHurt()
+    {
+        if (!m_Hurt) return;
+        m_HurtAmount = Mathf.MoveTowards(m_HurtAmount, 0f, Time.deltaTime * 0.9f);
+        m_HurtMat.color = new Color(0.55f, 0f, 0f, m_HurtAmount * 0.7f);
+        m_Hurt.SetActive(m_HurtAmount > 0.01f);
+    }
+
     void Show(byte now)
     {
         byte added = (byte)(now & ~m_Shown);
         m_Shown = now;
         if (now == 0) m_Predicted = 0;
+        if (now == 0)                                                     // back in one piece: the wounds heal
+        {
+            foreach (var w in m_Wounds) if (w) Destroy(w);
+            m_Wounds.Clear();
+        }
         SetHidden((byte)(now | m_Predicted));
         if (HasStateAuthority) ApplyToLocalBody(now);
         for (int bit = 1; bit <= 4; bit <<= 1)
@@ -505,8 +558,15 @@ public class NetPlayer : NetworkBehaviour
     [Rpc(RpcSources.All, RpcTargets.All)]
     public void RPC_Hit(byte bit, float amount, Vector3 point, Vector3 dir, RpcInfo info = default)
     {
-        if (GorillaNPC.Any) GorillaNPC.Any.HitEffect(point, dir, amount);
+        var npc = GorillaNPC.Any;
+        if (npc)
+        {
+            npc.HitEffect(point, dir, amount);
+            var w = npc.Wound(NearestBone(HasStateAuthority ? LocalAvatar() : Shown, bit, point), point, -dir, amount);   // a real wound, stuck where it landed
+            if (w) m_Wounds.Add(w);
+        }
         if (!HasStateAuthority) return;
+        Hurt(amount);
         int i = bit == 1 ? 0 : bit == 2 ? 1 : 2;
         m_Damage[i] += amount;
         if (m_Damage[i] < 100f) return;
