@@ -1,0 +1,8 @@
+Sound credits
+-------------
+Bone cracks, crunches, rips and the stretching crackle (Assets/Gorilla/Resources/GoreFoley) come from
+"Free Gore Foley Sound Pack" by icysoap - https://icysoap.itch.io/free-gore-foley-sound-pack
+Free to use; the author asks for credit. Trimmed, made mono and level-matched for the game.
+
+Wet sounds (squelch, squirt, splat, drip), thuds and the horror ambience are synthesized in code
+(GoreAudio.cs, HorrorAmbience.cs).

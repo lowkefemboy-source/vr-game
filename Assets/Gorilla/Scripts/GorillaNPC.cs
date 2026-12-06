@@ -1,0 +1,689 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+/// <summary>
+/// The gorilla you can tear apart. Owns all gore effects: artery spurts that pulse like a heartbeat,
+/// a blood mist and flying meat chunks when something rips, torn vessels / spinal cord that stretch
+/// and snap, drips, splats, a growing blood pool, layered 3D sounds, a flinch while it's alive,
+/// leaning into your pull, and death spasms when the head comes off.
+/// </summary>
+public class GorillaNPC : MonoBehaviour
+{
+    public Rigidbody torso;
+    public Material bloodDropMaterial;
+    public Material bloodSplatMaterial;
+    public Material strandMaterial;
+    public Material chunkMaterial;
+    public Material boneMaterial;
+    [Tooltip("Surfaces blood can land on and leave splats.")]
+    public LayerMask bloodHitLayers = ~0;
+    public int maxSplats = 90;
+    public int maxChunks = 50;
+    [Header("Intact body")]
+    [Tooltip("Skinned body versions by ripped-part mask (head 1, left arm 2, right arm 4). Only one is shown.")]
+    public Renderer[] intactVariants;
+    [Tooltip("Bones of the intact body: torso, head, left arm, right arm.")]
+    public Transform[] skinBones;
+    [Tooltip("Physics bodies the bones follow, same order.")]
+    public Transform[] bodies;
+
+    const float FlinchTime = 0.7f;
+    const int Voices = 16;
+
+    int m_Removed;
+    Vector3[] m_PosOffset;
+    Quaternion[] m_RotOffset;
+    GorePart[] m_Parts;
+    Vector3 m_HomePos, m_Lean;
+    Quaternion m_HomeRot;
+    float m_Flinch, m_NextPatter;
+    AudioSource[] m_Voices;
+    int m_NextVoice;
+    readonly Queue<GameObject> m_Splats = new Queue<GameObject>();
+    readonly Queue<GameObject> m_Chunks = new Queue<GameObject>();
+    static Mesh s_Quad;
+    static Mesh[] s_ChunkMeshes;
+    static PhysicsMaterial s_ChunkPhysics;
+
+    public bool Dead { get; private set; }
+
+    void Start()
+    {
+        int n = Mathf.Min(skinBones?.Length ?? 0, bodies?.Length ?? 0);
+        m_PosOffset = new Vector3[n];
+        m_RotOffset = new Quaternion[n];
+        for (int i = 0; i < n; i++)
+        {
+            m_RotOffset[i] = Quaternion.Inverse(bodies[i].rotation) * skinBones[i].rotation;
+            m_PosOffset[i] = Quaternion.Inverse(bodies[i].rotation) * (skinBones[i].position - bodies[i].position);
+        }
+        ShowVariant(0);
+        m_Parts = GetComponentsInChildren<GorePart>();
+        // The body pieces overlap a little at the cuts. If they could collide, a ripped part would be
+        // shoved violently out of the body (that's what sent parts flying).
+        var cols = GetComponentsInChildren<Collider>(true);
+        for (int i = 0; i < cols.Length; i++)
+            for (int j = i + 1; j < cols.Length; j++)
+                Physics.IgnoreCollision(cols[i], cols[j], true);
+        if (torso)
+        {
+            m_HomePos = torso.position;
+            m_HomeRot = torso.rotation;
+        }
+        GoreAudio.Prewarm();                    // load/build all sounds now, not in the middle of the first rip
+        Voice();
+    }
+
+    // The smooth intact body follows the physics pieces, so joints bend and stretch without seams.
+    void LateUpdate()
+    {
+        if (m_PosOffset == null) return;
+        for (int i = 0; i < m_PosOffset.Length; i++)
+        {
+            if (!bodies[i] || !skinBones[i]) continue;
+            skinBones[i].SetPositionAndRotation(bodies[i].position + bodies[i].rotation * m_PosOffset[i],
+                                                bodies[i].rotation * m_RotOffset[i]);
+        }
+    }
+
+    // While alive the body is pinned in place, but it gets dragged toward whoever is pulling on it
+    // and shudders when it loses an arm.
+    void FixedUpdate()
+    {
+        if (Dead || !torso || !torso.isKinematic || m_Parts == null) return;
+        Vector3 pull = Vector3.zero;
+        foreach (var p in m_Parts)
+            if (p && p.Attached) pull += p.Stretch * 0.6f;
+        pull = Vector3.ClampMagnitude(pull, 0.05f);
+        m_Lean = Vector3.Lerp(m_Lean, pull, 1f - Mathf.Exp(-6f * Time.fixedDeltaTime));
+        float k = m_Flinch / FlinchTime;
+        m_Flinch = Mathf.Max(0f, m_Flinch - Time.fixedDeltaTime);
+        torso.MovePosition(m_HomePos + m_Lean + Random.insideUnitSphere * 0.014f * k);
+        torso.MoveRotation(m_HomeRot * Quaternion.Euler(Random.insideUnitSphere * 5f * k));
+    }
+
+    void ShowVariant(int mask)
+    {
+        if (intactVariants == null) return;
+        for (int i = 0; i < intactVariants.Length; i++)
+            if (intactVariants[i]) intactVariants[i].enabled = i == mask;
+    }
+
+    // ------------------------------------------------------------------ ripping
+    public void OnRip(GorePart part, Rigidbody body, float yank = 0f)
+    {
+        m_Removed |= part.bit;
+        ShowVariant(m_Removed);
+        Vector3 cut = part.transform.position;
+        Vector3 outward = body ? (cut - body.worldCenterOfMass).normalized : Vector3.up;
+        bool head = part.kind == GorePart.Kind.Head;
+
+        PlayAt(GoreSound.Crack, cut, 1f, head ? 0.8f : 0.9f);   // recorded snaps, pitched down to sound like bone
+        PlayAt(GoreSound.Crunch, cut, 0.7f, 0.85f, 0.02f);
+        PlayAt(GoreSound.Tear, cut, 0.9f);
+        PlayAt(GoreSound.Thud, cut, 0.55f, 0.7f);                // weight under the crack
+        PlayAt(GoreSound.Squelch, cut, 0.75f, 1f, 0.07f);
+        PlayAt(GoreSound.Squirt, cut, 0.6f, 0.9f, 0.15f);
+        Mist(cut, outward);
+        Chunks(part.gameObject.layer, cut, outward, head ? 9 : 6);
+        if (head && (yank > 2.0f || Random.value < 0.35f)) AttachSpine(part, -outward);   // yanked hard: the spine comes with it
+        part.gameObject.AddComponent<GoreImpact>().Setup(this, GoreSound.Thud, 1f, 1.1f, 1f);
+
+        var stump = part.stumpPoints ?? new Transform[0];
+        var ends = part.partPoints ?? new Transform[0];
+        for (int i = 0; i < stump.Length; i++)
+        {
+            if (!stump[i]) continue;
+            bool artery = stump[i].name.Contains("Artery");
+            Vector3 dir = (outward + Random.insideUnitSphere * 0.25f).normalized;
+            float delay = i * 0.27f;
+            Bleed(stump[i], stump[i].position, dir, artery ? 7f : 3f, artery, delay);
+            if (artery) StartCoroutine(SquirtSounds(stump[i], 7f, delay + 0.4f));
+            if (i < ends.Length && ends[i])
+            {
+                bool cord = stump[i].name.Contains("Cord");
+                GoreStrand.Create(this, stump[i], ends[i], cord ? 0.014f : 0.008f,
+                                  Random.Range(0.25f, 0.55f), strandMaterial);
+            }
+        }
+        foreach (var e in ends)
+            if (e) Bleed(e, e.position, -outward, 3.5f, false);
+        if (stump.Length == 0) Bleed(body ? body.transform : null, cut, outward, 6f, true);
+        Bleed(part.transform, cut, -outward, 2.5f, false);
+        StartCoroutine(GrowPool(cut));
+
+        if (head && !Dead)
+        {
+            Dead = true;
+            if (torso) torso.isKinematic = false;
+            foreach (var p in GetComponentsInChildren<GorePart>()) p.GoLimp();
+            StartCoroutine(DeathSpasms());
+        }
+        else if (!Dead)
+        {
+            m_Flinch = FlinchTime;
+        }
+    }
+
+    // ------------------------------------------------------------------ blood
+    /// <summary>Blood from a point. Spurts pulse like a heartbeat and fade; drips are gentle.</summary>
+    public void Bleed(Transform parent, Vector3 position, Vector3 direction, float seconds, bool spurt, float delay = 0f)
+    {
+        var go = new GameObject(spurt ? "Blood Spurt" : "Blood Drip");
+        if (parent) go.transform.SetParent(parent, true);
+        go.transform.SetPositionAndRotation(position, Quaternion.LookRotation(direction));
+        var ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        var main = ps.main;
+        main.duration = seconds;
+        main.loop = false;
+        main.startDelay = delay;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.6f);
+        main.startSpeed = spurt ? new ParticleSystem.MinMaxCurve(1.6f, 3.6f) : new ParticleSystem.MinMaxCurve(0.05f, 0.6f);
+        main.startSize = spurt ? new ParticleSystem.MinMaxCurve(0.008f, 0.024f) : new ParticleSystem.MinMaxCurve(0.006f, 0.016f);
+        main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.3f, 0f, 0.01f), new Color(0.68f, 0.02f, 0.03f));
+        main.gravityModifier = 1f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 800;
+
+        var emission = ps.emission;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)(spurt ? 70 : 12)) });
+        var pulse = new AnimationCurve();
+        int beats = Mathf.Max(1, Mathf.RoundToInt(seconds * 1.5f));
+        for (int i = 0; i < beats; i++)
+        {
+            float t = i / (float)beats;
+            float strength = spurt ? 1f - t * 0.9f : 1f - t * 0.6f;
+            pulse.AddKey(t, strength);
+            pulse.AddKey(t + 0.22f / beats, 0.05f * strength);
+        }
+        emission.rateOverTime = new ParticleSystem.MinMaxCurve(spurt ? 190f : 22f, pulse);
+
+        var shape = ps.shape;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = spurt ? 7f : 30f;
+        shape.radius = spurt ? 0.006f : 0.012f;
+
+        SetupBlood(ps, go);
+        ps.Play();
+        Destroy(go, seconds + delay + 3f);
+    }
+
+    /// <summary>A ring of trickling blood for a seam that's being stretched (GorePart drives the rate).</summary>
+    public ParticleSystem MakeSeep(float radius)
+    {
+        var go = new GameObject("Blood Seep");
+        go.transform.SetParent(transform, false);
+        var ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = ps.main;
+        main.loop = true;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.5f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.03f, 0.25f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.004f, 0.011f);
+        main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.3f, 0f, 0.01f), new Color(0.6f, 0.02f, 0.03f));
+        main.gravityModifier = 1f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 400;
+        var emission = ps.emission;
+        emission.rateOverTime = 0f;
+        var shape = ps.shape;
+        shape.shapeType = ParticleSystemShapeType.Circle;
+        shape.radius = radius;
+        shape.radiusThickness = 0f;
+        SetupBlood(ps, go);
+        ps.Play();
+        return ps;
+    }
+
+    void SetupBlood(ParticleSystem ps, GameObject go)
+    {
+        var collision = ps.collision;
+        collision.enabled = true;
+        collision.type = ParticleSystemCollisionType.World;
+        collision.mode = ParticleSystemCollisionMode.Collision3D;
+        collision.collidesWith = bloodHitLayers;
+        collision.lifetimeLoss = 1f;
+        collision.bounce = 0f;
+        collision.sendCollisionMessages = true;
+
+        var renderer = go.GetComponent<ParticleSystemRenderer>();
+        renderer.renderMode = ParticleSystemRenderMode.Stretch;
+        renderer.velocityScale = 0.05f;
+        renderer.lengthScale = 1.6f;
+        renderer.sharedMaterial = bloodDropMaterial;
+
+        go.AddComponent<BloodSplatter>().npc = this;
+    }
+
+    /// <summary>Fine blood mist at the moment something tears.</summary>
+    void Mist(Vector3 position, Vector3 direction)
+    {
+        var go = new GameObject("Blood Mist");
+        go.transform.SetPositionAndRotation(position, Quaternion.LookRotation(direction));
+        var ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = ps.main;
+        main.duration = 0.2f;
+        main.loop = false;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.25f, 0.7f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(1.5f, 5f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.003f, 0.009f);
+        main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.45f, 0f, 0.02f), new Color(0.75f, 0.05f, 0.05f));
+        main.gravityModifier = 0.7f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        var emission = ps.emission;
+        emission.rateOverTime = 0f;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 220) });
+        var shape = ps.shape;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 50f;
+        shape.radius = 0.03f;
+        var r = go.GetComponent<ParticleSystemRenderer>();
+        r.sharedMaterial = bloodDropMaterial;
+        ps.Play();
+        Destroy(go, 2f);
+    }
+
+    // ------------------------------------------------------------------ meat chunks
+    /// <summary>Lumps of meat flung out of the wound. They bounce, slap the floor and can be picked up.</summary>
+    void Chunks(int layer, Vector3 at, Vector3 outward, int count)
+    {
+        if (!chunkMaterial) return;
+        var ignore = GetComponentsInChildren<Collider>();
+        for (int i = 0; i < count; i++)
+        {
+            var go = new GameObject("Gore Chunk");
+            go.layer = layer;
+            float size = Random.Range(0.014f, 0.042f);
+            go.transform.SetPositionAndRotation(at + Random.insideUnitSphere * 0.025f, Random.rotation);
+            go.transform.localScale = new Vector3(size, size * Random.Range(0.6f, 1f), size * Random.Range(0.7f, 1.2f));
+            go.AddComponent<MeshFilter>().sharedMesh = ChunkMesh();
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = chunkMaterial;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            var col = go.AddComponent<SphereCollider>();
+            col.radius = 0.42f;
+            col.sharedMaterial = ChunkPhysics();
+            foreach (var c in ignore)
+                if (c) Physics.IgnoreCollision(col, c);
+            var rb = go.AddComponent<Rigidbody>();
+            rb.mass = 0.03f + size * 3f;
+            rb.linearDamping = 0.1f;
+            rb.angularDamping = 1.5f;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            Vector3 dir = (outward + Random.insideUnitSphere * 0.7f + Vector3.up * 0.2f).normalized;
+            rb.linearVelocity = dir * Random.Range(0.5f, 1.8f);          // spill out of the wound, not fly off
+            rb.angularVelocity = Random.insideUnitSphere * 10f;
+            go.AddComponent<GoreImpact>().Setup(this, GoreSound.Splat, 0.35f, 1.3f, 0.35f);
+            m_Chunks.Enqueue(go);
+            StartCoroutine(Expire(go, Random.Range(40f, 50f)));
+        }
+        while (m_Chunks.Count > maxChunks)
+        {
+            var old = m_Chunks.Dequeue();
+            if (old) Destroy(old);
+        }
+    }
+
+    IEnumerator Expire(GameObject go, float after)
+    {
+        yield return new WaitForSeconds(after);
+        while (go && go.GetComponent<Joint>()) yield return new WaitForSeconds(2f);   // someone's holding it
+        if (!go) yield break;
+        Vector3 s0 = go.transform.localScale;
+        for (float t = 0f; t < 1f && go; t += Time.deltaTime)
+        {
+            go.transform.localScale = s0 * (1f - t);
+            yield return null;
+        }
+        if (go) Destroy(go);
+    }
+
+    static Mesh ChunkMesh()
+    {
+        if (s_ChunkMeshes == null)
+        {
+            s_ChunkMeshes = new Mesh[4];
+            for (int i = 0; i < s_ChunkMeshes.Length; i++) s_ChunkMeshes[i] = MakeChunk(i * 17 + 3);
+        }
+        return s_ChunkMeshes[Random.Range(0, s_ChunkMeshes.Length)];
+    }
+
+    /// <summary>A lumpy blob (noisy UV sphere, about 1 unit across).</summary>
+    static Mesh MakeChunk(int seed)
+    {
+        const int seg = 10, rings = 7;
+        var rnd = new System.Random(seed);
+        float ox = (float)rnd.NextDouble() * 50f, oy = (float)rnd.NextDouble() * 50f;
+        var verts = new List<Vector3>();
+        var uvs = new List<Vector2>();
+        var tris = new List<int>();
+        for (int r = 0; r <= rings; r++)
+        {
+            float v = r / (float)rings, th = v * Mathf.PI;
+            for (int s = 0; s <= seg; s++)
+            {
+                float u = s / (float)seg, ph = u * Mathf.PI * 2f;
+                Vector3 n = new Vector3(Mathf.Sin(th) * Mathf.Cos(ph), Mathf.Cos(th), Mathf.Sin(th) * Mathf.Sin(ph));
+                float bump = 0.7f + 0.6f * Mathf.PerlinNoise(ox + n.x * 1.8f + n.z * 0.9f, oy + n.y * 1.8f - n.z * 0.7f);
+                verts.Add(n * 0.5f * bump);
+                uvs.Add(new Vector2(u, v));
+            }
+        }
+        for (int r = 0; r < rings; r++)
+            for (int s = 0; s < seg; s++)
+            {
+                int a = r * (seg + 1) + s, b = a + seg + 1;
+                tris.AddRange(new[] { a, a + 1, b, a + 1, b + 1, b });
+            }
+        var mesh = new Mesh { name = "GoreChunk" + seed };
+        mesh.SetVertices(verts);
+        mesh.SetUVs(0, uvs);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    static PhysicsMaterial ChunkPhysics()
+    {
+        if (!s_ChunkPhysics)
+            s_ChunkPhysics = new PhysicsMaterial("Gore Chunk")
+            {
+                bounciness = 0.12f,
+                dynamicFriction = 0.8f,
+                staticFriction = 0.9f,
+                bounceCombine = PhysicsMaterialCombine.Minimum,
+                frictionCombine = PhysicsMaterialCombine.Maximum
+            };
+        return s_ChunkPhysics;
+    }
+
+    // ------------------------------------------------------------------ splats + pool
+    IEnumerator GrowPool(Vector3 from)
+    {
+        yield return new WaitForSeconds(0.8f);
+        if (!Physics.Raycast(from + Vector3.up * 0.05f, Vector3.down, out var hit, 3f, bloodHitLayers, QueryTriggerInteraction.Ignore))
+            yield break;
+        var pool = MakeSplatObject("Blood Pool");
+        pool.transform.SetPositionAndRotation(hit.point + hit.normal * 0.002f,
+            Quaternion.LookRotation(-hit.normal) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f)));
+        float target = Random.Range(0.45f, 0.65f);
+        for (float t = 0f; t < 9f; t += Time.deltaTime)
+        {
+            float s = target * (1f - Mathf.Exp(-t * 0.45f));
+            pool.transform.localScale = new Vector3(s, s * 0.85f, 1f);
+            yield return null;
+        }
+    }
+
+    /// <summary>A blood splat decal; blood landing also patters (rate-limited so it doesn't spam).</summary>
+    public void Splat(Vector3 point, Vector3 normal, float scale = 1f, bool sound = true)
+    {
+        if (!bloodSplatMaterial) return;
+        var splat = m_Splats.Count >= maxSplats ? m_Splats.Dequeue() : MakeSplatObject("Blood Splat");
+        float size = Random.Range(0.04f, 0.15f) * scale;
+        splat.transform.SetPositionAndRotation(point + normal * 0.003f,
+            Quaternion.LookRotation(-normal) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f)));
+        splat.transform.localScale = new Vector3(size, size * Random.Range(0.7f, 1.3f), 1f);
+        m_Splats.Enqueue(splat);
+        if (sound && Time.time >= m_NextPatter)
+        {
+            m_NextPatter = Time.time + Random.Range(0.07f, 0.2f);
+            PlayAt(Random.value < 0.65f ? GoreSound.Drip : GoreSound.Splat, point, Random.Range(0.12f, 0.28f));
+        }
+    }
+
+    GameObject MakeSplatObject(string name)
+    {
+        var go = new GameObject(name);
+        go.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
+        var r = go.AddComponent<MeshRenderer>();
+        r.sharedMaterial = bloodSplatMaterial;
+        r.shadowCastingMode = ShadowCastingMode.Off;
+        return go;
+    }
+
+    // ------------------------------------------------------------------ sound
+    /// <summary>Plays a gore sound in 3D at a point, slightly different pitch each time.</summary>
+    public void PlayAt(GoreSound kind, Vector3 position, float volume, float pitch = 1f, float delay = 0f)
+    {
+        var s = Voice();
+        s.transform.position = position;
+        s.clip = GoreAudio.Get(kind);
+        s.volume = Mathf.Clamp01(volume);
+        s.pitch = pitch * Random.Range(0.92f, 1.08f);
+        if (delay > 0f) s.PlayDelayed(delay);
+        else s.Play();
+    }
+
+    AudioSource Voice()
+    {
+        if (m_Voices == null)
+        {
+            m_Voices = new AudioSource[Voices];
+            for (int i = 0; i < Voices; i++)
+            {
+                var go = new GameObject("Gore Voice " + i);
+                go.transform.SetParent(transform, false);
+                var s = go.AddComponent<AudioSource>();
+                s.playOnAwake = false;
+                s.spatialBlend = 1f;
+                s.rolloffMode = AudioRolloffMode.Logarithmic;
+                s.minDistance = 0.7f;
+                s.maxDistance = 30f;
+                s.dopplerLevel = 0f;
+                m_Voices[i] = s;
+            }
+        }
+        for (int i = 0; i < Voices; i++)
+        {
+            int k = (m_NextVoice + i) % Voices;
+            if (m_Voices[k].isPlaying) continue;
+            m_NextVoice = (k + 1) % Voices;
+            return m_Voices[k];
+        }
+        var oldest = m_Voices[m_NextVoice];        // all busy: steal the oldest
+        m_NextVoice = (m_NextVoice + 1) % Voices;
+        return oldest;
+    }
+
+    IEnumerator SquirtSounds(Transform at, float seconds, float delay)
+    {
+        yield return new WaitForSeconds(delay);
+        int beats = Mathf.Max(1, Mathf.RoundToInt(seconds * 1.5f));
+        for (int i = 0; i < beats && at; i++)
+        {
+            PlayAt(GoreSound.Squirt, at.position, 0.55f * (1f - i / (float)beats * 0.8f));
+            yield return new WaitForSeconds(seconds / beats);
+        }
+    }
+
+    // ------------------------------------------------------------------ crush / punch / chop
+    /// <summary>The monster squeezed (or smashed) the head until it burst.</summary>
+    public void OnCrush(GorePart part, Rigidbody body)
+    {
+        m_Removed |= part.bit;
+        ShowVariant(m_Removed);
+        Vector3 cut = part.transform.position;
+        Vector3 center = part.pieceRenderer ? part.pieceRenderer.bounds.center : cut;
+        Vector3 up = body ? (cut - body.worldCenterOfMass).normalized : Vector3.up;
+        part.gameObject.SetActive(false);
+        PlayAt(GoreSound.Crunch, center, 1f, 0.75f);
+        PlayAt(GoreSound.Crack, center, 0.9f, 0.9f, 0.03f);
+        PlayAt(GoreSound.Crunch, center, 0.8f, 1.05f, 0.09f);
+        PlayAt(GoreSound.Squelch, center, 1f, 0.85f, 0.02f);
+        PlayAt(GoreSound.Splat, center, 0.9f, 1f, 0.12f);
+        PlayAt(GoreSound.Squirt, center, 0.7f, 0.9f, 0.2f);
+        Mist(center, up);
+        Mist(center, Random.onUnitSphere);
+        Chunks(part.gameObject.layer, center, up, 18);
+        for (int i = 0; i < 30; i++)                                       // the walls get painted
+        {
+            Vector3 d = Random.onUnitSphere;
+            if (Physics.Raycast(center, d, out var hit, 2.5f, bloodHitLayers, QueryTriggerInteraction.Ignore))
+                Splat(hit.point, hit.normal, Random.Range(0.8f, 2f), i % 8 == 0);
+        }
+        var stump = part.stumpPoints ?? new Transform[0];
+        for (int i = 0; i < stump.Length; i++)
+            if (stump[i]) Bleed(stump[i], stump[i].position, (up + Random.insideUnitSphere * 0.3f).normalized, 7f, true, i * 0.2f);
+        if (stump.Length == 0) Bleed(body ? body.transform : null, cut, up, 7f, true);
+        StartCoroutine(GrowPool(cut));
+        if (!Dead)
+        {
+            Dead = true;
+            if (torso) torso.isKinematic = false;
+            foreach (var p in GetComponentsInChildren<GorePart>()) p.GoLimp();
+            StartCoroutine(DeathSpasms());
+        }
+    }
+
+    /// <summary>A fist hit the gorilla. Only the monster's punches do damage; others just thump it.</summary>
+    public void Punch(Collider hit, Vector3 point, Vector3 velocity, bool monster)
+    {
+        var rb = hit.attachedRigidbody;
+        var part = rb ? rb.GetComponent<GorePart>() : null;
+        if (!monster)
+        {
+            PlayAt(GoreSound.Thud, point, 0.35f, 1.3f);
+            if (rb && !rb.isKinematic) rb.AddForceAtPosition(velocity * 0.4f, point, ForceMode.Impulse);
+            return;
+        }
+        if (part && part.Attached)
+        {
+            part.Damage(velocity.magnitude * 9f, point, velocity.normalized);
+            return;
+        }
+        HitEffect(point, velocity.normalized, velocity.magnitude * 6f);
+        if (rb && !rb.isKinematic) rb.AddForceAtPosition(velocity * 0.6f, point, ForceMode.Impulse);
+        if (!Dead && torso && torso.isKinematic) m_Flinch = FlinchTime;
+    }
+
+    /// <summary>Blood, a wet smack and maybe a bit of meat where something hit.</summary>
+    public void HitEffect(Vector3 point, Vector3 dir, float amount)
+    {
+        float k = Mathf.Clamp01(amount / 60f);
+        PlayAt(GoreSound.Thud, point, 0.45f + 0.5f * k, 1.1f);
+        PlayAt(amount > 30f ? GoreSound.Squelch : GoreSound.Splat, point, 0.35f + 0.45f * k, 1f, 0.02f);
+        if (amount > 30f) PlayAt(GoreSound.Crunch, point, 0.3f + 0.5f * k, 1.1f);   // hard hits crunch bone
+        Bleed(null, point, (-dir + Random.insideUnitSphere * 0.3f).normalized, 0.5f + k, k > 0.5f);
+        if (Physics.Raycast(point, dir, out var hit, 1.5f, bloodHitLayers, QueryTriggerInteraction.Ignore))
+            Splat(hit.point, hit.normal, 0.6f + k, false);
+        if (k > 0.6f && torso) Chunks(torso.gameObject.layer, point, -dir, 2);
+    }
+
+    /// <summary>An axe blade went through the joint: the part comes off clean.</summary>
+    public void Chop(GorePart part, Vector3 point, Vector3 velocity)
+    {
+        PlayAt(GoreSound.Crack, point, 1f, 1.1f);
+        PlayAt(GoreSound.Squelch, point, 0.9f, 1.05f, 0.03f);
+        Bleed(null, point, (-velocity.normalized + Vector3.up * 0.3f).normalized, 1.2f, true);
+        part.Rip(velocity.magnitude);
+        var rb = part.GetComponent<Rigidbody>();
+        if (rb) rb.AddForce(velocity * 0.25f, ForceMode.VelocityChange);
+    }
+
+    /// <summary>The spinal column dangles from a ripped-off head: vertebrae, a bloody cord, drips.</summary>
+    void AttachSpine(GorePart part, Vector3 down)
+    {
+        if (!boneMaterial) return;
+        var root = new GameObject("Spine").transform;
+        root.SetParent(part.transform, false);
+        Vector3 side = Vector3.Cross(down, Vector3.up);
+        if (side.sqrMagnitude < 0.01f) side = Vector3.right;
+        root.SetPositionAndRotation(part.transform.position, Quaternion.LookRotation(down, Vector3.Cross(side, down)));
+        Vector3 p = Vector3.zero;
+        Quaternion q = Quaternion.identity;
+        var pts = new Vector3[11];
+        for (int i = 0; i < 10; i++)
+        {
+            var v = new GameObject("Vertebra").transform;
+            v.SetParent(root, false);
+            v.localPosition = p;
+            v.localRotation = q * Quaternion.Euler(Random.Range(-6f, 6f), Random.Range(-6f, 6f), 0f);
+            v.localScale = Vector3.one * (1f + i * 0.05f);
+            Bone(PrimitiveType.Cylinder, v, Vector3.zero, new Vector3(0.036f, 0.011f, 0.036f), Quaternion.Euler(90f, 0f, 0f));
+            Bone(PrimitiveType.Cube, v, new Vector3(0f, 0.026f, -0.004f), new Vector3(0.01f, 0.03f, 0.014f), Quaternion.Euler(-20f, 0f, 0f));
+            Bone(PrimitiveType.Cube, v, new Vector3(0f, 0.01f, 0f), new Vector3(0.06f, 0.008f, 0.01f), Quaternion.identity);
+            pts[i] = p + q * new Vector3(0f, 0.012f, 0f);
+            p += q * Vector3.forward * 0.038f * (1f + i * 0.04f);
+            q *= Quaternion.Euler(6f, 0f, 0f);
+        }
+        pts[10] = p + q * Vector3.forward * 0.05f;
+        var cord = root.gameObject.AddComponent<LineRenderer>();
+        cord.useWorldSpace = false;
+        cord.positionCount = pts.Length;
+        cord.SetPositions(pts);
+        cord.widthMultiplier = 0.016f;
+        cord.sharedMaterial = strandMaterial;
+        cord.shadowCastingMode = ShadowCastingMode.Off;
+        Bleed(root, root.TransformPoint(pts[10]), down, 4f, false);
+        PlayAt(GoreSound.Tear, part.transform.position, 0.9f, 0.85f, 0.1f);
+    }
+
+    void Bone(PrimitiveType type, Transform parent, Vector3 pos, Vector3 scale, Quaternion rot)
+    {
+        var go = GameObject.CreatePrimitive(type);
+        DestroyImmediate(go.GetComponent<Collider>());
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = pos;
+        go.transform.localRotation = rot;
+        go.transform.localScale = scale;
+        var r = go.GetComponent<Renderer>();
+        r.sharedMaterial = boneMaterial;
+        r.shadowCastingMode = ShadowCastingMode.Off;
+    }
+
+    // ------------------------------------------------------------------ body
+    // Small twitches as it collapses (gentle: big kicks made the body fly around).
+    IEnumerator DeathSpasms()
+    {
+        for (float t = 0f; t < 3f;)
+        {
+            float strength = 1f - t / 3f;
+            if (torso && !torso.isKinematic)
+                torso.AddTorque(Random.insideUnitSphere * 0.9f * strength, ForceMode.VelocityChange);
+            float wait = Random.Range(0.18f, 0.45f);
+            t += wait;
+            yield return new WaitForSeconds(wait);
+        }
+    }
+
+    static Mesh QuadMesh()
+    {
+        if (s_Quad) return s_Quad;
+        s_Quad = new Mesh { name = "SplatQuad" };
+        s_Quad.vertices = new[] { new Vector3(-0.5f, -0.5f, 0), new Vector3(0.5f, -0.5f, 0), new Vector3(0.5f, 0.5f, 0), new Vector3(-0.5f, 0.5f, 0) };
+        s_Quad.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
+        s_Quad.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+        s_Quad.RecalculateNormals();
+        return s_Quad;
+    }
+}
+
+/// <summary>Turns blood particle hits into splats.</summary>
+public class BloodSplatter : MonoBehaviour
+{
+    public GorillaNPC npc;
+    ParticleSystem m_System;
+    readonly List<ParticleCollisionEvent> m_Events = new List<ParticleCollisionEvent>();
+    float m_Next;
+
+    void Awake() => m_System = GetComponent<ParticleSystem>();
+
+    void OnParticleCollision(GameObject other)
+    {
+        if (!npc || !m_System) return;
+        int n = m_System.GetCollisionEvents(other, m_Events);
+        for (int i = 0; i < n && Time.time >= m_Next; i++)
+        {
+            m_Next = Time.time + 0.04f;
+            npc.Splat(m_Events[i].intersection, m_Events[i].normal);
+        }
+    }
+}

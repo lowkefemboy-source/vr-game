@@ -1,0 +1,964 @@
+{
+ "items": [
+  {
+   "name": "M_FloorHall",
+   "tex": "FloorHall",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.5,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_FloorBath",
+   "tex": "FloorBath",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.55,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_WallHall",
+   "tex": "WallHall",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.12,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_WallClass",
+   "tex": "WallClass",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.1,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_WallBath",
+   "tex": "WallBath",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.45,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Ceiling",
+   "tex": "Ceiling",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.04,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_WoodLight",
+   "tex": "WoodLight",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.4,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_WoodDark",
+   "tex": "WoodDark",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.35,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Locker",
+   "tex": "LockerMetal",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.38,
+   "metal": 0.3,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_LockerDoor",
+   "tex": "LockerDoor",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.38,
+   "metal": 0.3,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": false,
+   "isStatic": true
+  },
+  {
+   "name": "M_Metal",
+   "tex": "Metal",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.45,
+   "metal": 0.6,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Radiator",
+   "tex": "Metal",
+   "color": [
+    0.78,
+    0.74,
+    0.62,
+    1.0
+   ],
+   "smooth": 0.3,
+   "metal": 0.3,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Stall",
+   "tex": "Metal",
+   "color": [
+    0.5,
+    0.58,
+    0.5,
+    1.0
+   ],
+   "smooth": 0.35,
+   "metal": 0.2,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_DoorMetal",
+   "tex": "Metal",
+   "color": [
+    0.36,
+    0.45,
+    0.4,
+    1.0
+   ],
+   "smooth": 0.35,
+   "metal": 0.4,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Counter",
+   "tex": "Concrete",
+   "color": [
+    0.95,
+    0.92,
+    0.88,
+    1.0
+   ],
+   "smooth": 0.5,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Chalkboard",
+   "tex": "Chalkboard",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.08,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Chalk",
+   "tex": "",
+   "color": [
+    0.85,
+    0.85,
+    0.8,
+    1.0
+   ],
+   "smooth": 0.0,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": false,
+   "isStatic": true
+  },
+  {
+   "name": "M_Cork",
+   "tex": "Cork",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.0,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Paper",
+   "tex": "Paper",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.05,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": false,
+   "isStatic": true
+  },
+  {
+   "name": "M_Poster",
+   "tex": "Poster",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.05,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": false,
+   "isStatic": true
+  },
+  {
+   "name": "M_BloodSplat",
+   "tex": "BloodSplat",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.65,
+   "metal": 0.0,
+   "mode": "cutout",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": false,
+   "isStatic": true
+  },
+  {
+   "name": "M_BloodSmear",
+   "tex": "BloodSmear",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.65,
+   "metal": 0.0,
+   "mode": "cutout",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": false,
+   "isStatic": true
+  },
+  {
+   "name": "M_BloodHand",
+   "tex": "BloodHand",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.6,
+   "metal": 0.0,
+   "mode": "cutout",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": false,
+   "isStatic": true
+  },
+  {
+   "name": "M_BloodDrip",
+   "tex": "BloodDrip",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.65,
+   "metal": 0.0,
+   "mode": "cutout",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": false,
+   "isStatic": true
+  },
+  {
+   "name": "M_Puddle",
+   "tex": "BloodSplat",
+   "color": [
+    0.25,
+    0.25,
+    0.25,
+    1.0
+   ],
+   "smooth": 0.95,
+   "metal": 0.0,
+   "mode": "cutout",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": false,
+   "isStatic": true
+  },
+  {
+   "name": "M_BloodWrite",
+   "tex": "",
+   "color": [
+    0.3,
+    0.01,
+    0.01,
+    1.0
+   ],
+   "smooth": 0.55,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": false,
+   "isStatic": true
+  },
+  {
+   "name": "M_Porcelain",
+   "tex": "Porcelain",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.8,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Glass",
+   "tex": "",
+   "color": [
+    0.05,
+    0.07,
+    0.08,
+    0.3
+   ],
+   "smooth": 0.95,
+   "metal": 0.0,
+   "mode": "transparent",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": false,
+   "isStatic": false
+  },
+  {
+   "name": "M_LightOn",
+   "tex": "",
+   "color": [
+    0.9,
+    0.9,
+    0.9,
+    1.0
+   ],
+   "smooth": 0.5,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    2.2,
+    2.3,
+    2.1
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_LightOff",
+   "tex": "",
+   "color": [
+    0.45,
+    0.46,
+    0.44,
+    1.0
+   ],
+   "smooth": 0.3,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Plank",
+   "tex": "Plank",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.05,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Plastic",
+   "tex": "",
+   "color": [
+    0.62,
+    0.3,
+    0.1,
+    1.0
+   ],
+   "smooth": 0.35,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Rubber",
+   "tex": "",
+   "color": [
+    0.04,
+    0.04,
+    0.04,
+    1.0
+   ],
+   "smooth": 0.15,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Black",
+   "tex": "",
+   "color": [
+    0.02,
+    0.02,
+    0.02,
+    1.0
+   ],
+   "smooth": 0.2,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": false,
+   "isStatic": true
+  },
+  {
+   "name": "M_ExitBox",
+   "tex": "",
+   "color": [
+    0.8,
+    0.8,
+    0.76,
+    1.0
+   ],
+   "smooth": 0.4,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_ExitText",
+   "tex": "",
+   "color": [
+    1.0,
+    0.15,
+    0.08,
+    1.0
+   ],
+   "smooth": 0.2,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    3.0,
+    0.25,
+    0.1
+   ],
+   "collide": false,
+   "isStatic": true
+  },
+  {
+   "name": "M_Concrete",
+   "tex": "Concrete",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.05,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Outside",
+   "tex": "Outside",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.0,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Void",
+   "tex": "",
+   "color": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "smooth": 0.0,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Chrome",
+   "tex": "",
+   "color": [
+    0.75,
+    0.75,
+    0.75,
+    1.0
+   ],
+   "smooth": 0.85,
+   "metal": 0.9,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Rust",
+   "tex": "Rust",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.25,
+   "metal": 0.4,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Fence",
+   "tex": "Fence",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.4,
+   "metal": 0.5,
+   "mode": "cutout",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_ClockFace",
+   "tex": "ClockFace",
+   "color": [
+    1,
+    1,
+    1,
+    1.0
+   ],
+   "smooth": 0.3,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Bark",
+   "tex": "",
+   "color": [
+    0.1,
+    0.085,
+    0.075,
+    1.0
+   ],
+   "smooth": 0.05,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_BookA",
+   "tex": "",
+   "color": [
+    0.45,
+    0.08,
+    0.06,
+    1.0
+   ],
+   "smooth": 0.25,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_BookB",
+   "tex": "",
+   "color": [
+    0.1,
+    0.18,
+    0.4,
+    1.0
+   ],
+   "smooth": 0.25,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_BookC",
+   "tex": "",
+   "color": [
+    0.15,
+    0.32,
+    0.12,
+    1.0
+   ],
+   "smooth": 0.25,
+   "metal": 0.0,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  },
+  {
+   "name": "M_Red",
+   "tex": "",
+   "color": [
+    0.6,
+    0.04,
+    0.03,
+    1.0
+   ],
+   "smooth": 0.6,
+   "metal": 0.2,
+   "mode": "opaque",
+   "emission": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collide": true,
+   "isStatic": true
+  }
+ ]
+}
