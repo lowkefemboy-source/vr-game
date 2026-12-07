@@ -108,6 +108,10 @@ public static class GorillaSetup
     static Material BodyMat(string name, string albedo, Color color)
     {
         var m = GetOrCreateMat(name);
+        var wound = Shader.Find("Gorilla/WoundSkin");          // skin that takes real holes
+        if (wound) m.shader = wound;
+        else Debug.LogWarning("[GorillaSetup] Gorilla/WoundSkin shader missing, wounds won't show");
+        m.SetTexture("_MeatTex", LoadTex("Ape_Wound_Arm.png"));
         m.SetTexture("_MainTex", LoadTex(albedo));
         m.SetColor("_Color", color);
         m.SetTexture("_BumpMap", LoadTex("Ape_Normal.png"));

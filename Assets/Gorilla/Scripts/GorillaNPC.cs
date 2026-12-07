@@ -682,9 +682,16 @@ public class GorillaNPC : MonoBehaviour
         m_Split = true;
         var smr = intactVariants != null && m_Removed < intactVariants.Length ? intactVariants[m_Removed] as SkinnedMeshRenderer : null;
         if (!smr) return null;
-        Vector3 c = spot.transform.position;
+        Vector3 c = spot.SplitCenter;
+        Vector3 sA = spot.StretchA, sB = spot.StretchB, cm = c + (sA + sB) * 0.5f;
         Vector3 fwd = Vector3.ProjectOnPlane(spot.transform.forward, Vector3.up).normalized;
         Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
+        Vector3 pulled = Vector3.ProjectOnPlane(spot.SplitAxis, Vector3.up);
+        if (pulled.sqrMagnitude > 0.25f)
+        {
+            right = pulled.normalized;                                    // it tears where you pulled it apart
+            fwd = Vector3.Cross(right, Vector3.up).normalized;
+        }
         var baked = new Mesh { indexFormat = IndexFormat.UInt32 };
         smr.BakeMesh(baked, true);
         var toWorld = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
@@ -694,6 +701,16 @@ public class GorillaNPC : MonoBehaviour
         for (int side = 0; side < 2; side++)
             halves[side] = HalfMesh(baked, toWorld, smr.sharedMaterials, c, side == 0 ? right : -right, fwd, out centers[side], out rims[side]);
         Destroy(baked);
+        if (halves[0]) { halves[0].transform.position += sA; halves[0].position = halves[0].transform.position; }   // where the stretched sides were
+        if (halves[1]) { halves[1].transform.position += sB; halves[1].position = halves[1].transform.position; }
+        var oldSkin = Skin;
+        for (int side = 0; side < 2; side++)                               // the wounds and tears stay on the halves
+        {
+            if (!halves[side] || !oldSkin) continue;
+            var ws = halves[side].gameObject.AddComponent<WoundSkin>();
+            ws.renderers = new Renderer[] { halves[side].GetComponent<MeshRenderer>() };
+            oldSkin.CopyTo(ws, halves[side].transform, side == 0 ? sA : sB, c, side == 0 ? right : -right);
+        }
 
         // the old body goes away: skin, torso, everything still attached
         foreach (var v in intactVariants) if (v) v.enabled = false;
@@ -714,10 +731,10 @@ public class GorillaNPC : MonoBehaviour
             p -= right * Vector3.Dot(p - c, right);                       // on the cut plane
             var a = new GameObject("strand end").transform;
             a.SetParent(halves[0].transform, true);
-            a.position = p + right * 0.012f;
+            a.position = p + right * 0.012f + sA;
             var b = new GameObject("strand end").transform;
             b.SetParent(halves[1].transform, true);
-            b.position = p - right * 0.012f;
+            b.position = p - right * 0.012f + sB;
             bool sheet = k % 5 == 0;
             float thick = sheet ? Random.Range(0.035f, 0.075f) : Random.Range(0.004f, 0.022f);
             float snap = Mathf.Lerp(0.22f, 1.8f, Mathf.Pow(Random.value, 0.75f));
@@ -739,7 +756,7 @@ public class GorillaNPC : MonoBehaviour
             var o = GameObject.CreatePrimitive(shape);
             o.name = "Organ";
             o.layer = MeatLayer;
-            o.transform.position = c + Vector3.up * Random.Range(-0.12f, 0.18f) + fwd * Random.Range(-0.02f, 0.08f);
+            o.transform.position = cm + Vector3.up * Random.Range(-0.12f, 0.18f) + fwd * Random.Range(-0.02f, 0.08f);
             o.transform.rotation = Random.rotation;
             o.transform.localScale = size;
             o.GetComponent<Renderer>().sharedMaterial = mat;
@@ -751,8 +768,8 @@ public class GorillaNPC : MonoBehaviour
             colliders.Add(o.GetComponent<Collider>());
             Destroy(o, 150f);
         }
-        GutChain(halves[0], halves[1], c, colliders, organMat);
-        Spine(halves[0], centers[0] - fwd * 0.06f + Vector3.up * 0.12f, colliders);
+        GutChain(halves[0], halves[1], c + sA, c + sB, colliders, organMat);
+        Spine(halves[0], centers[0] + sA - fwd * 0.06f + Vector3.up * 0.12f, colliders);
         foreach (var a in colliders)
             foreach (var b in colliders)
                 if (a && b && a != b) Physics.IgnoreCollision(a, b, true);
@@ -767,15 +784,22 @@ public class GorillaNPC : MonoBehaviour
         PlayAt(GoreSound.Squelch, c, 0.9f, 1.0f, 0.32f);
         PlayAt(GoreSound.Splat, c, 1f, 0.8f, 0.45f);
         PlayAt(GoreSound.Tear, c, 0.7f, 1.0f, 0.55f);
-        Mist(c, Vector3.up);
-        Mist(c, right);
-        Mist(c, -right);
-        Chunks(MeatLayer, c, Vector3.up, 16);
-        Bleed(halves[0].transform, centers[0], -right + Vector3.down * 0.25f, 7f, true);
-        Bleed(halves[1].transform, centers[1], right + Vector3.down * 0.25f, 7f, true, 0.25f);
-        Bleed(halves[0].transform, centers[0], Vector3.down, 8f, false, 0.4f);
-        Bleed(halves[1].transform, centers[1], Vector3.down, 8f, false, 0.5f);
-        StartCoroutine(GrowPool(c));
+        Mist(cm, Vector3.up);
+        Mist(cm, right);
+        Mist(cm, -right);
+        Chunks(MeatLayer, cm, Vector3.up, 16);
+        Bleed(halves[0].transform, centers[0] + sA, -right + Vector3.down * 0.25f, 7f, true);
+        Bleed(halves[1].transform, centers[1] + sB, right + Vector3.down * 0.25f, 7f, true, 0.25f);
+        Bleed(halves[0].transform, centers[0] + sA, Vector3.down, 8f, false, 0.4f);
+        Bleed(halves[1].transform, centers[1] + sB, Vector3.down, 8f, false, 0.5f);
+        StartCoroutine(GrowPool(cm));
+        // the strings of tissue that formed across the tears while it stretched stay on the halves
+        foreach (var (pa, pb) in spot.PreStrands)
+        {
+            if (pa) pa.SetParent(halves[0].transform, true);
+            if (pb) pb.SetParent(halves[1].transform, true);
+        }
+        if (Skin) Skin.ClearSplit();
         return halves;
     }
 
@@ -935,78 +959,137 @@ public class GorillaNPC : MonoBehaviour
         return rb;
     }
 
-    void GutChain(Rigidbody a, Rigidbody b, Vector3 p, List<Collider> colliders, Material mat)
+    void GutChain(Rigidbody a, Rigidbody b, Vector3 pA, Vector3 pB, List<Collider> colliders, Material mat)
     {
+        var pts = new List<Transform>();
+        Vector3 dirAB = (pB - pA).sqrMagnitude > 1e-6f ? (pB - pA).normalized : (b.position - a.position).normalized;
+        var startAnchor = new GameObject("gut end").transform;
+        startAnchor.SetParent(a.transform, true);
+        startAnchor.position = pA;
+        pts.Add(startAnchor);
         Rigidbody prev = a;
-        int n = 12;
+        int n = 14;
         for (int i = 0; i < n; i++)
         {
-            var link = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            var link = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             link.name = "Gut";
             link.layer = MeatLayer;
-            link.transform.position = p + Vector3.down * (0.05f + 0.03f * Mathf.Sin(i)) + Random.insideUnitSphere * 0.03f;
-            link.transform.localScale = new Vector3(0.07f, 0.06f, 0.07f);
-            link.GetComponent<Renderer>().sharedMaterial = mat;
+            link.transform.position = Vector3.Lerp(pA, pB, (i + 1f) / (n + 1f)) + Vector3.down * (0.05f + 0.035f * Mathf.Sin(i * 0.9f)) + Vector3.Cross(Vector3.up, dirAB) * (0.06f * Mathf.Cos(i * 1.3f)) + dirAB * ((i - n * 0.5f) * 0.012f);
+            link.transform.localScale = Vector3.one * 0.06f;
+            link.GetComponent<Renderer>().enabled = false;                   // the tube draws it
             var rb = link.AddComponent<Rigidbody>();
-            rb.mass = 0.12f;
+            rb.mass = 0.1f;
             rb.linearDamping = 1.2f;
             rb.angularDamping = 2f;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
             var j = link.AddComponent<ConfigurableJoint>();
             j.connectedBody = prev;
             j.xMotion = j.yMotion = j.zMotion = ConfigurableJointMotion.Limited;
-            j.linearLimit = new SoftJointLimit { limit = 0.08f };
+            j.linearLimit = new SoftJointLimit { limit = 0.07f };
             if (prev == a) j.breakForce = 220f;
             colliders.Add(link.GetComponent<Collider>());
+            pts.Add(link.transform);
             prev = rb;
-            Destroy(link, 150f);
+            Destroy(link, 240f);
         }
         var end = prev.gameObject.AddComponent<ConfigurableJoint>();
         end.connectedBody = b;
         end.xMotion = end.yMotion = end.zMotion = ConfigurableJointMotion.Limited;
         end.linearLimit = new SoftJointLimit { limit = 0.1f };
         end.breakForce = 220f;
+        var endAnchor = new GameObject("gut end").transform;
+        endAnchor.SetParent(b.transform, true);
+        endAnchor.position = pB;
+        pts.Add(endAnchor);
+        GutTube.Create(pts.ToArray(), 0.03f, mat, 0.22f, 0.35f);
     }
 
-    /// <summary>The spine hanging out of a half: pull it free and swing it (SpineWhip).</summary>
+    static Mesh s_Vertebra;
+
+    // One vertebra: the round body, a disc on top, the spike out the back, a wing each side, the arch round the cord.
+    static Mesh VertebraMesh()
+    {
+        if (s_Vertebra) return s_Vertebra;
+        var tmpC = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        var tmpB = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        var cyl = tmpC.GetComponent<MeshFilter>().sharedMesh;
+        var cube = tmpB.GetComponent<MeshFilter>().sharedMesh;
+        var parts = new[]
+        {
+            new CombineInstance { mesh = cyl, transform = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(0.046f, 0.013f, 0.04f)) },
+            new CombineInstance { mesh = cyl, transform = Matrix4x4.TRS(new Vector3(0f, 0.016f, 0f), Quaternion.identity, new Vector3(0.04f, 0.0035f, 0.034f)) },
+            new CombineInstance { mesh = cube, transform = Matrix4x4.TRS(new Vector3(0f, -0.006f, -0.042f), Quaternion.Euler(-35f, 0f, 0f), new Vector3(0.012f, 0.012f, 0.05f)) },
+            new CombineInstance { mesh = cube, transform = Matrix4x4.TRS(new Vector3(0.028f, 0f, -0.016f), Quaternion.Euler(0f, 20f, 0f), new Vector3(0.036f, 0.01f, 0.012f)) },
+            new CombineInstance { mesh = cube, transform = Matrix4x4.TRS(new Vector3(-0.028f, 0f, -0.016f), Quaternion.Euler(0f, -20f, 0f), new Vector3(0.036f, 0.01f, 0.012f)) },
+            new CombineInstance { mesh = cube, transform = Matrix4x4.TRS(new Vector3(0f, 0f, -0.024f), Quaternion.identity, new Vector3(0.032f, 0.012f, 0.012f)) },
+        };
+        s_Vertebra = new Mesh { name = "Vertebra" };
+        s_Vertebra.CombineMeshes(parts, true, true);
+        s_Vertebra.RecalculateNormals();
+        s_Vertebra.RecalculateBounds();
+        Destroy(tmpC);
+        Destroy(tmpB);
+        return s_Vertebra;
+    }
+
+    /// <summary>The spine hanging out of a half: real vertebrae with the cord running down their backs. Pull it free and swing it (SpineWhip).</summary>
     void Spine(Rigidbody half, Vector3 p, List<Collider> colliders)
     {
-        var links = new Rigidbody[13];
+        var links = new Rigidbody[15];
+        var cord = new Transform[links.Length + 1];
+        var root = new GameObject("cord root").transform;
+        root.SetParent(half.transform, true);
+        root.position = p + Vector3.up * 0.02f;
+        cord[0] = root;
         Rigidbody prev = half;
+        var mesh = VertebraMesh();
+        var bone = boneMaterial ? boneMaterial : chunkMaterial;
+        Quaternion facing = Quaternion.LookRotation(Vector3.ProjectOnPlane(-transform.forward, Vector3.up).normalized + Vector3.forward * 1e-4f, Vector3.up);
         for (int i = 0; i < links.Length; i++)
         {
-            var bone = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            bone.name = i == 0 ? "Spine (grab here)" : "Vertebra";
-            bone.layer = MeatLayer;
-            bone.transform.position = p + Vector3.down * (i * 0.055f);
-            bone.transform.localScale = i == 0 ? new Vector3(0.07f, 0.05f, 0.07f) : new Vector3(0.055f - i * 0.002f, 0.035f, 0.055f - i * 0.002f);
-            bone.GetComponent<Renderer>().sharedMaterial = boneMaterial ? boneMaterial : chunkMaterial;
-            var rb = bone.AddComponent<Rigidbody>();
-            rb.mass = i == 0 ? 0.6f : 0.15f;
+            var v = new GameObject(i == 0 ? "Spine (grab here)" : "Vertebra") { layer = MeatLayer };
+            v.transform.SetPositionAndRotation(p + Vector3.down * (i * 0.034f), facing);
+            v.transform.localScale = Vector3.one * (1.05f - i * 0.025f);              // smaller toward the tail
+            v.AddComponent<MeshFilter>().sharedMesh = mesh;
+            v.AddComponent<MeshRenderer>().sharedMaterial = bone;
+            var bc = v.AddComponent<BoxCollider>();
+            bc.size = new Vector3(0.05f, 0.03f, 0.07f);
+            bc.center = new Vector3(0f, 0f, -0.012f);
+            var rb = v.AddComponent<Rigidbody>();
+            rb.mass = i == 0 ? 0.6f : 0.12f;
             rb.angularDamping = 0.6f;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-            var j = bone.AddComponent<ConfigurableJoint>();
+            var j = v.AddComponent<ConfigurableJoint>();
             j.connectedBody = prev;
             j.autoConfigureConnectedAnchor = false;
-            j.anchor = Vector3.up * 0.5f;
-            j.connectedAnchor = prev == half ? half.transform.InverseTransformPoint(p) : Vector3.down * 0.5f;
+            j.anchor = new Vector3(0f, 0.017f, 0f);
+            j.connectedAnchor = prev == half ? half.transform.InverseTransformPoint(p) : new Vector3(0f, -0.017f, 0f);
             j.xMotion = j.yMotion = j.zMotion = ConfigurableJointMotion.Locked;
             j.angularXMotion = j.angularZMotion = ConfigurableJointMotion.Limited;
-            j.lowAngularXLimit = new SoftJointLimit { limit = -25f };
-            j.highAngularXLimit = new SoftJointLimit { limit = 25f };
-            j.angularZLimit = new SoftJointLimit { limit = 25f };
-            if (prev == half) j.breakForce = 300f;                        // yank it out of the body
-            colliders.Add(bone.GetComponent<Collider>());
+            j.angularYMotion = ConfigurableJointMotion.Limited;
+            j.lowAngularXLimit = new SoftJointLimit { limit = -22f };
+            j.highAngularXLimit = new SoftJointLimit { limit = 22f };
+            j.angularYLimit = new SoftJointLimit { limit = 8f };
+            j.angularZLimit = new SoftJointLimit { limit = 18f };
+            if (prev == half) j.breakForce = 300f;                                   // yank it out of the body
+            var cp = new GameObject("cord").transform;
+            cp.SetParent(v.transform, false);
+            cp.localPosition = new Vector3(0f, 0f, -0.024f);
+            cord[i + 1] = cp;
+            colliders.Add(bc);
             links[i] = rb;
             prev = rb;
-            Destroy(bone, 240f);
+            Destroy(v, 240f);
         }
+        GutTube.Create(cord, 0.0085f, strandMaterial, 0.08f, 0.25f);
         foreach (var l in links)
         {
             var w = l.gameObject.AddComponent<SpineWhip>();
             w.links = links;
             w.npc = this;
         }
+        Bleed(links[links.Length - 1].transform, links[links.Length - 1].position, Vector3.down, 4f, false);
     }
 
     Rigidbody GougeEye(NpcGoreSpot spot)
@@ -1052,19 +1135,16 @@ public class GorillaNPC : MonoBehaviour
         Transform t = spot.transform;
         Vector3 p = t.position;
         Vector3 outward = t.forward;
-        // the torn belly
-        var wound = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        Object.Destroy(wound.GetComponent<Collider>());
-        wound.name = "Belly Wound";
-        wound.transform.SetParent(t, false);
-        wound.transform.localPosition = Vector3.zero;
-        wound.transform.localScale = new Vector3(2.2f, 1.6f, 0.5f) * spot.radius / Mathf.Max(t.lossyScale.x, 1e-4f);
-        wound.GetComponent<Renderer>().sharedMaterial = strandMaterial;
+        // the torn belly: a big ragged hole in the skin itself, the guts coming out of the dark middle of it
+        Vector3 bp = p;
+        if (SnapToSkin(VisibleSkin, p + outward * 0.04f, out Vector3 sp, out Vector3 _)) bp = sp;
+        if (Skin) Skin.AddWound(t, bp, Vector3.up, spot.radius * 1.5f, 0.055f, 1.45f);
         // the intestines: a chain of wet links that unspools as you pull, then snaps free
         var guts = spot.eyeMaterial ? spot.eyeMaterial : chunkMaterial;
         Rigidbody prev = torso, first = null, last = null;
         var colliders = new List<Collider>(GetComponentsInChildren<Collider>());
-        int n = 11;
+        var tubePts = new List<Transform> { t };
+        int n = 13;
         for (int i = 0; i < n; i++)
         {
             var link = GameObject.CreatePrimitive(PrimitiveType.Capsule);
@@ -1073,7 +1153,8 @@ public class GorillaNPC : MonoBehaviour
             link.transform.position = p + outward * (0.03f + i * 0.02f) + Random.insideUnitSphere * 0.02f;
             link.transform.rotation = Quaternion.LookRotation(Random.onUnitSphere) * Quaternion.Euler(90f, 0f, 0f);
             link.transform.localScale = new Vector3(0.07f, 0.06f, 0.07f);
-            link.GetComponent<Renderer>().sharedMaterial = guts;
+            link.GetComponent<Renderer>().enabled = false;                       // the tube draws it
+            tubePts.Add(link.transform);
             var rb = link.AddComponent<Rigidbody>();
             rb.mass = 0.12f;
             rb.linearDamping = 1.5f;
@@ -1097,7 +1178,7 @@ public class GorillaNPC : MonoBehaviour
             link.AddComponent<GoreImpact>().Setup(this, GoreSound.Splat, 0.25f, 1.3f, 0.2f);
             Destroy(link, 150f);
         }
-        GoreStrand.Create(this, t, first.transform, 0.012f, 0.6f, strandMaterial);
+        GutTube.Create(tubePts.ToArray(), 0.03f, guts, 0.22f, 0.4f);
         PlayAt(GoreSound.Tear, p, 1f, 0.8f);
         PlayAt(GoreSound.Squelch, p, 1f, 0.9f, 0.05f);
         PlayAt(GoreSound.Squelch, p, 0.8f, 1.1f, 0.25f);
@@ -1130,13 +1211,6 @@ public class GorillaNPC : MonoBehaviour
         return rb;
     }
 
-    readonly Queue<GameObject> m_Wounds = new Queue<GameObject>();
-
-    /// <summary>
-    /// A raw wound where a hit landed, stuck to that body part so it moves with it: torn skin and wet meat,
-    /// bigger and deeper the harder the hit, bone showing through on a heavy one, a split gash on the worst,
-    /// bleeding for a while and spattering the floor. Used for the gorilla and for players.
-    /// </summary>
     static Mesh s_SkinBake;
 
     /// <summary>The nearest point on a skinned body's visible surface, and which way the skin faces there.</summary>
@@ -1167,47 +1241,83 @@ public class GorillaNPC : MonoBehaviour
     /// <summary>The skin that is showing right now (for snapping wounds onto it).</summary>
     public SkinnedMeshRenderer VisibleSkin => intactVariants != null && m_Removed < intactVariants.Length ? intactVariants[m_Removed] as SkinnedMeshRenderer : null;
 
-    public GameObject Wound(Transform parent, Vector3 point, Vector3 normal, float amount, SkinnedMeshRenderer skin = null)
+    WoundSkin m_Skin;
+
+    /// <summary>This gorilla's skin damage (real dents in the body).</summary>
+    public WoundSkin Skin
     {
-        if (!parent) return null;
-        if (SnapToSkin(skin ? skin : VisibleSkin, point, out Vector3 sp, out Vector3 sn)) { point = sp; normal = sn; }
-        float k = Mathf.Clamp01(amount / 70f);
-        float size = Mathf.Lerp(0.045f, 0.13f, k);
-        normal = normal.sqrMagnitude > 1e-6f ? normal.normalized : Vector3.up;
-        var w = new GameObject("Wound");
-        w.transform.SetParent(parent, true);
-        w.transform.SetPositionAndRotation(point, Quaternion.LookRotation(normal) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f)));
-        Vector3 ls = parent.lossyScale;
-        w.transform.localScale = new Vector3(1f / Mathf.Max(Mathf.Abs(ls.x), 1e-4f), 1f / Mathf.Max(Mathf.Abs(ls.y), 1e-4f), 1f / Mathf.Max(Mathf.Abs(ls.z), 1e-4f));
-        void Blob(PrimitiveType type, Material mat, Vector3 at, Vector3 scale, Quaternion rot)
+        get
         {
-            var b = GameObject.CreatePrimitive(type);
-            Destroy(b.GetComponent<Collider>());
-            b.transform.SetParent(w.transform, false);
-            b.transform.localPosition = at;
-            b.transform.localRotation = rot;
-            b.transform.localScale = scale;
-            b.GetComponent<Renderer>().sharedMaterial = mat;
-            b.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            if (m_Skin) return m_Skin;
+            m_Skin = GetComponent<WoundSkin>();
+            if (!m_Skin)
+            {
+                m_Skin = gameObject.AddComponent<WoundSkin>();
+                m_Skin.renderers = intactVariants;
+                if (intactVariants != null)
+                    foreach (var r in intactVariants)
+                        if (r is SkinnedMeshRenderer smr)                 // room for the body to stretch without vanishing at the edge of view
+                        {
+                            var b = smr.localBounds;
+                            b.Expand(0.8f);
+                            smr.localBounds = b;
+                        }
+            }
+            return m_Skin;
         }
-        Blob(PrimitiveType.Sphere, strandMaterial, new Vector3(0f, 0f, -size * 0.02f), new Vector3(size * 1.5f, size * 1.15f, size * 0.07f), Quaternion.identity);   // torn, bloody skin
-        Blob(PrimitiveType.Sphere, chunkMaterial, new Vector3(0f, 0f, -size * 0.005f), new Vector3(size * 0.95f, size * 0.7f, size * 0.08f), Quaternion.identity);   // raw meat in the middle
-        if (k > 0.5f && boneMaterial)                                                                                       // bone showing through
-            Blob(PrimitiveType.Capsule, boneMaterial, new Vector3(size * 0.08f, 0f, size * 0.01f), new Vector3(size * 0.16f, size * 0.38f, size * 0.12f), Quaternion.Euler(0f, 90f, Random.Range(-40f, 40f)));
-        if (k > 0.8f)                                                                                                       // and a long split
-            Blob(PrimitiveType.Sphere, strandMaterial, new Vector3(0f, 0f, -size * 0.01f), new Vector3(size * 2.3f, size * 0.28f, size * 0.07f), Quaternion.Euler(0f, 0f, Random.Range(0f, 180f)));
-        Bleed(w.transform, point, normal + Vector3.down * 0.3f, Mathf.Lerp(2.5f, 7f, k), k > 0.55f);
+    }
+
+    /// <summary>Which kind of wound a hit on this collider makes: 0 head (round crater), 1 arm (long gash), 2 body (wide crater).</summary>
+    public static int WhereOn(Collider hit)
+    {
+        var gp = hit ? hit.GetComponentInParent<GorePart>() : null;
+        if (gp) return gp.kind == GorePart.Kind.Head ? 0 : 1;
+        return 2;
+    }
+
+    /// <summary>
+    /// A real wound where a hit landed: the skin itself is pushed in (a hole with swollen torn lips that moves with
+    /// the bone it hit), shaped by where it is - a round crater on the head, a long gash along an arm, a wide crater
+    /// on the body - bigger and deeper the harder the hit, bleeding for a while and spattering the floor.
+    /// </summary>
+    public void Wound(WoundSkin target, Transform bone, Vector3 point, Vector3 hitDir, float amount, SkinnedMeshRenderer skin, int where)
+    {
+        if (!target || !bone) return;
+        Vector3 normal = hitDir.sqrMagnitude > 1e-6f ? -hitDir.normalized : Vector3.up;
+        if (SnapToSkin(skin ? skin : VisibleSkin, point, out Vector3 sp, out Vector3 sn))
+        {
+            point = sp;
+            normal = sn;
+        }
+        float k = Mathf.Clamp01(amount / 70f);
+        float radius, depth, elong;
+        Vector3 runs;
+        if (where == 0)
+        {
+            radius = Mathf.Lerp(0.035f, 0.065f, k);
+            depth = Mathf.Lerp(0.015f, 0.035f, k);
+            elong = 1.25f;
+            runs = Vector3.Cross(normal, Random.onUnitSphere);
+        }
+        else if (where == 1)
+        {
+            radius = Mathf.Lerp(0.03f, 0.05f, k);
+            depth = Mathf.Lerp(0.012f, 0.03f, k);
+            elong = Mathf.Lerp(1.8f, 2.7f, k);
+            runs = point - bone.position;
+        }
+        else
+        {
+            radius = Mathf.Lerp(0.05f, 0.095f, k);
+            depth = Mathf.Lerp(0.02f, 0.05f, k);
+            elong = 1.4f;
+            runs = Vector3.Cross(normal, Random.onUnitSphere);
+        }
+        target.AddWound(bone, point, runs, radius, depth, elong);
+        Bleed(bone, point + normal * 0.01f, normal + Vector3.down * 0.3f, Mathf.Lerp(2.5f, 7f, k), k > 0.55f);
         if (Physics.Raycast(point + normal * 0.05f, Vector3.down, out var hit, 3f, bloodHitLayers, QueryTriggerInteraction.Ignore))
             Splat(hit.point, hit.normal, 0.6f + k, false);
         PlayAt(GoreSound.Squelch, point, 0.45f + 0.45f * k, 1.15f, 0.03f);
-        m_Wounds.Enqueue(w);
-        while (m_Wounds.Count > 40)
-        {
-            var old = m_Wounds.Dequeue();
-            if (old) Destroy(old);
-        }
-        Destroy(w, 300f);
-        return w;
     }
 
     /// <summary>A fist hit the gorilla. Only the monster's punches do damage; others just thump it.</summary>
@@ -1221,7 +1331,7 @@ public class GorillaNPC : MonoBehaviour
             if (rb && !rb.isKinematic) rb.AddForceAtPosition(velocity * 0.4f, point, ForceMode.Impulse);
             return;
         }
-        Wound(hit.transform, point, -velocity, velocity.magnitude * 9f);
+        Wound(Skin, hit.transform, point, velocity, velocity.magnitude * 9f, null, WhereOn(hit));
         if (part && part.Attached)
         {
             part.Damage(velocity.magnitude * 9f, point, velocity.normalized);

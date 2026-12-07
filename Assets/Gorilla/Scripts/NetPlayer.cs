@@ -211,8 +211,7 @@ public class NetPlayer : NetworkBehaviour
             if (m_Role) m_Role.lockedByMode = false;
             if (m_Hud) Destroy(m_Hud.gameObject);
             if (m_Hurt) Destroy(m_Hurt);
-            foreach (var w in m_Wounds) if (w) Destroy(w);                // leaving heals you too
-            m_Wounds.Clear();
+            HealWounds();                                                  // leaving heals you too
         }
         if (m_Hit != null)
             foreach (var h in m_Hit)
@@ -330,7 +329,6 @@ public class NetPlayer : NetworkBehaviour
         }
     }
 
-    readonly List<GameObject> m_Wounds = new List<GameObject>();
     GameObject m_Hurt;
     Material m_HurtMat;
     float m_HurtAmount;
@@ -347,6 +345,21 @@ public class NetPlayer : NetworkBehaviour
             if (b && (!best || (b.position - point).sqrMagnitude < (best.position - point).sqrMagnitude)) best = b;
         }
         return best ? best : head;
+    }
+
+    void HealWounds()
+    {
+        if (m_LocalAvatars != null)
+            foreach (var a in m_LocalAvatars)
+            {
+                var w = a ? a.GetComponent<WoundSkin>() : null;
+                if (w) w.Clear();
+            }
+        foreach (var a in new[] { gorillaAvatar, monsterAvatar })
+        {
+            var w = a ? a.GetComponent<WoundSkin>() : null;
+            if (w) w.Clear();
+        }
     }
 
     // You got hit: the view flashes red, harder the harder the hit.
@@ -379,11 +392,7 @@ public class NetPlayer : NetworkBehaviour
         byte added = (byte)(now & ~m_Shown);
         m_Shown = now;
         if (now == 0) m_Predicted = 0;
-        if (now == 0)                                                     // back in one piece: the wounds heal
-        {
-            foreach (var w in m_Wounds) if (w) Destroy(w);
-            m_Wounds.Clear();
-        }
+        if (now == 0) HealWounds();                                       // back in one piece: the wounds heal
         SetHidden((byte)(now | m_Predicted));
         if (HasStateAuthority) ApplyToLocalBody(now);
         for (int bit = 1; bit <= 4; bit <<= 1)
@@ -564,8 +573,7 @@ public class NetPlayer : NetworkBehaviour
             npc.HitEffect(point, dir, amount);
             var av = HasStateAuthority ? LocalAvatar() : Shown;
             var skin = av && av.model ? av.model.GetComponentInChildren<SkinnedMeshRenderer>() : null;
-            var w = npc.Wound(NearestBone(av, bit, point), point, -dir, amount, skin);   // a real wound, on the skin where it landed
-            if (w) m_Wounds.Add(w);
+            npc.Wound(WoundSkin.On(av), NearestBone(av, bit, point), point, dir, amount, skin, bit == 1 ? 0 : 1);   // a real hole in the skin where it landed
         }
         if (!HasStateAuthority) return;
         Hurt(amount);

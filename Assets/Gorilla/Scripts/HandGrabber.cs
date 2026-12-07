@@ -75,8 +75,12 @@ public class HandGrabber : MonoBehaviour
         position = default;
         if (!m_Held || !(m_Static || (m_HeldPart && m_HeldPart.Attached))) return false;
         position = m_Held.transform.TransformPoint(m_HandLocal);
+        if (m_Pull is NpcGoreSpot spot) position += spot.HandOffset(this);   // the skin you're stretching pulls it along
         return true;
     }
+
+    /// <summary>Where on what you're holding your hand took hold (moves with it).</summary>
+    public Vector3 GrabPoint => m_Held ? m_Held.transform.TransformPoint(m_HandLocal) : transform.position;
 
     public void Buzz(float amount)
     {
