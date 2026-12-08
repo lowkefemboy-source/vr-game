@@ -1,5 +1,6 @@
 // Big Forest ground: leaf litter, moss, rock and dirt path blended by the mesh's vertex colours
-// (R moss, G rock, B path), each tiled in metres. Lightmapped, fogged.
+// (R moss, G rock, B path), each tiled in metres, with large soft patches so the tiling does not show.
+// Lightmapped; the forest fog colours it by distance.
 Shader "Gorilla/ForestGround"
 {
     Properties
@@ -17,8 +18,9 @@ Shader "Gorilla/ForestGround"
         LOD 200
 
         CGPROGRAM
-        #pragma surface surf Lambert vertex:vert
+        #pragma surface surf Lambert vertex:vert finalcolor:fogcolor nofog
         #pragma target 3.0
+        #include "ForestFog.cginc"
 
         sampler2D _MainTex, _Tex1, _Tex2, _Tex3;
         float4 _Tiles;
@@ -28,6 +30,7 @@ Shader "Gorilla/ForestGround"
         {
             float2 metres;
             float4 color : COLOR;
+            float3 worldPos;
         };
 
         void vert(inout appdata_full v, out Input o)
@@ -50,7 +53,15 @@ Shader "Gorilla/ForestGround"
             fixed3 c = lerp(litter, moss, wm * step(0.02, IN.color.r));
             c = lerp(c, rock, wr * step(0.02, IN.color.g));
             c = lerp(c, path, wp * step(0.02, IN.color.b));
+            // big soft patches of lighter and darker ground (the litter texture blown up 9 times)
+            half big = tex2D(_MainTex, uv / (_Tiles.x * 9.3)).g;
+            c *= lerp(0.82, 1.18, saturate(big * 2.2));
             o.Albedo = c * _Color.rgb;
+        }
+
+        void fogcolor(Input IN, SurfaceOutput o, inout fixed4 color)
+        {
+            ForestFogApply(IN.worldPos, color);
         }
         ENDCG
     }

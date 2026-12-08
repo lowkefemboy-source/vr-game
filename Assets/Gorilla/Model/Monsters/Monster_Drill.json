@@ -1,0 +1,136 @@
+{
+ "materials": [
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.5,
+   "metal": 0.05,
+   "tex": "Borer_Paint.png",
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Borer_Paint"
+  },
+  {
+   "color": [
+    0.62,
+    0.63,
+    0.66
+   ],
+   "rough": 0.3,
+   "metal": 0.6,
+   "tex": null,
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Borer_Steel"
+  },
+  {
+   "color": [
+    0.06,
+    0.055,
+    0.05
+   ],
+   "rough": 0.7,
+   "metal": 0.0,
+   "tex": null,
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Borer_Dark"
+  },
+  {
+   "color": [
+    1.0,
+    0.95,
+    0.8
+   ],
+   "rough": 0.1,
+   "metal": 0.0,
+   "tex": null,
+   "emit": [
+    4.0,
+    3.6,
+    2.6
+   ],
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Borer_Lamp"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.08,
+   "metal": 0.0,
+   "tex": "Borer_EyeTex.png",
+   "emit": [
+    0.8,
+    1.5,
+    1.05
+   ],
+   "emit_tex": "Borer_EyeTexGlow.png",
+   "clip": false,
+   "tile": 1.0,
+   "name": "Borer_Eye"
+  },
+  {
+   "color": [
+    0.55,
+    0.52,
+    0.42
+   ],
+   "rough": 0.45,
+   "metal": 0.0,
+   "tex": null,
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Borer_Teeth"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.78,
+   "metal": 0.0,
+   "tex": "Borer_Skin.png",
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Borer_Skin"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.72,
+   "metal": 0.0,
+   "tex": "Borer_Face.png",
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Borer_Face"
+  }
+ ],
+ "rigid": [
+  "W_hand.R_Drill",
+  "W_hand.R_Bit"
+ ]
+}

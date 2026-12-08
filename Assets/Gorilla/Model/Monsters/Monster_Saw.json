@@ -1,0 +1,147 @@
+{
+ "materials": [
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.45,
+   "metal": 0.1,
+   "tex": "Saw_Paint.png",
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Saw_Paint"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.32,
+   "metal": 0.6,
+   "tex": "Saw_Steel.png",
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Saw_Steel"
+  },
+  {
+   "color": [
+    0.07,
+    0.065,
+    0.062
+   ],
+   "rough": 0.68,
+   "metal": 0.0,
+   "tex": null,
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Saw_Dark"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.3,
+   "metal": 0.5,
+   "tex": "Saw_Chain.png",
+   "emit": null,
+   "emit_tex": null,
+   "clip": true,
+   "tile": 1.0,
+   "name": "Saw_Chain"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.75,
+   "metal": 0.0,
+   "tex": "Saw_Strap.png",
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Saw_Strap"
+  },
+  {
+   "color": [
+    0.62,
+    0.52,
+    0.3
+   ],
+   "rough": 0.45,
+   "metal": 0.0,
+   "tex": null,
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Saw_Teeth"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.15,
+   "metal": 0.0,
+   "tex": "Saw_EyeTex.png",
+   "emit": [
+    2.4,
+    2.4,
+    2.4
+   ],
+   "emit_tex": "Saw_EyeTexGlow.png",
+   "clip": false,
+   "tile": 1.0,
+   "name": "Saw_Eye"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.6,
+   "metal": 0.0,
+   "tex": "Saw_Flesh.png",
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Saw_Flesh"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.55,
+   "metal": 0.0,
+   "tex": "Saw_Face.png",
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Saw_Face"
+  }
+ ],
+ "rigid": [
+  "W_hand.R_Saw",
+  "W_hand.R_Chain"
+ ]
+}

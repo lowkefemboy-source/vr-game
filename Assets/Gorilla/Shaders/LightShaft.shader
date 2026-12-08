@@ -1,4 +1,4 @@
-// Soft beams of low sun through the trees: additive, fading out up close and into the fog.
+// Soft beams of low sun through the trees: additive, fading out up close and into the forest fog.
 Shader "Gorilla/LightShaft"
 {
     Properties
@@ -19,9 +19,9 @@ Shader "Gorilla/LightShaft"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #include "UnityCG.cginc"
+            #include "ForestFog.cginc"
 
             sampler2D _MainTex;
             fixed4 _Color;
@@ -39,7 +39,7 @@ Shader "Gorilla/LightShaft"
                 float4 pos : SV_POSITION;
                 float2 uv : TEXCOORD0;
                 float fade : TEXCOORD1;
-                UNITY_FOG_COORDS(2)
+                float3 wp : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -50,18 +50,17 @@ Shader "Gorilla/LightShaft"
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = v.uv;
-                float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
-                o.fade = saturate((distance(wp, _WorldSpaceCameraPos) - 1.5) / _Fade);
-                UNITY_TRANSFER_FOG(o, o.pos);
+                o.wp = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.fade = saturate((distance(o.wp, _WorldSpaceCameraPos) - 1.5) / _Fade);
                 return o;
             }
 
             fixed4 frag(v2f i) : SV_Target
             {
-                fixed a = tex2D(_MainTex, i.uv).a * _Color.a * i.fade;
-                fixed4 c = fixed4(_Color.rgb, a);
-                UNITY_APPLY_FOG_COLOR(i.fogCoord, c, fixed4(0, 0, 0, 0));
-                return c;
+                half3 fc;
+                half f = ForestFogAmount(i.wp, fc);
+                fixed a = tex2D(_MainTex, i.uv).a * _Color.a * i.fade * (1 - f * 0.85);
+                return fixed4(_Color.rgb, a);
             }
             ENDCG
         }

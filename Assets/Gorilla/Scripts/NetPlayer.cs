@@ -21,6 +21,8 @@ public class NetPlayer : NetworkBehaviour
     public Transform avatarRoot;
     public ApeAvatar gorillaAvatar;
     public ApeAvatar monsterAvatar;
+    [Tooltip("The monsters you can buy, kinds 1-4 (RIPSAW, QUAKE, BORER, STALKER).")]
+    public ApeAvatar[] monsterForms;
     public ApeFurColor fur;
     public float monsterScale = 1.35f;
 
@@ -30,6 +32,9 @@ public class NetPlayer : NetworkBehaviour
     public float regrowSeconds = 15f;
 
     [Networked] public NetworkBool IsMonster { get; set; }
+    /// <summary>Which monster (0 = the beast) and which weapon hands are running (bit 1 left, bit 2 right).</summary>
+    [Networked] public byte Kind { get; set; }
+    [Networked] public byte Weapons { get; set; }
     [Networked] public Vector3 FurRgb { get; set; }
     [Networked] public Vector3 LeftFingers { get; set; }
     [Networked] public Vector3 RightFingers { get; set; }
@@ -42,6 +47,8 @@ public class NetPlayer : NetworkBehaviour
     [Networked] public byte RippedHand { get; set; }
     [Networked] public TickTimer Regrow { get; set; }
     [Networked] public NetworkString<_16> Name { get; set; }
+    /// <summary>Mine gear others can see: pickaxe tier in the left (bits 0-2) and right hand (3-5), head lamp on (6).</summary>
+    [Networked] public byte Gear { get; set; }
 
     public static readonly List<NetPlayer> All = new List<NetPlayer>();
     public static NetPlayer Local { get; private set; }
@@ -74,7 +81,8 @@ public class NetPlayer : NetworkBehaviour
     TextMesh m_Tag;
     GameHud m_Hud;
     bool m_WasForced;
-    float m_ShiftUntil, m_ShiftReady;
+    float m_ShiftReady;
+    bool m_Shifted, m_ClickWas;
     GameState.Mode m_LastMode = (GameState.Mode)255;
     GameState.Phase m_LastPhase;
 
@@ -132,6 +140,7 @@ public class NetPlayer : NetworkBehaviour
             m_Tag.anchor = TextAnchor.LowerCenter;
             m_Tag.alignment = TextAlignment.Center;
             m_Tag.color = new Color(1f, 1f, 1f, 0.85f);
+            DepthText.Apply(m_Tag);                          // no seeing names through walls (it gave hiders away)
         }
     }
 
@@ -145,31 +154,35 @@ public class NetPlayer : NetworkBehaviour
         var me = Object.StateAuthority;
         bool forced = gs && gs.CurrentMode != GameState.Mode.Casual;
         bool shifter = gs && gs.IsShapeshifter(me);
+        bool click = false;
         if (shifter)
         {
             var dev = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-            if (dev.isValid && dev.TryGetFeatureValue(CommonUsages.primary2DAxisClick, out bool click) && click && Time.time >= m_ShiftReady)
+            if (dev.isValid) dev.TryGetFeatureValue(CommonUsages.primary2DAxisClick, out click);
+            if (click && !m_ClickWas && Time.time >= m_ShiftReady)     // each click switches monster <-> gorilla, no time limit
             {
-                m_ShiftUntil = Time.time + GameState.ShiftSeconds;
-                m_ShiftReady = m_ShiftUntil + GameState.ShiftCooldown;
+                m_Shifted = !m_Shifted;
+                m_ShiftReady = Time.time + 0.35f;
             }
         }
-        else m_ShiftUntil = 0f;
+        else m_Shifted = false;
+        m_ClickWas = click;
         if (m_Role)
         {
             m_Role.lockedByMode = forced;
             if (forced)
             {
-                bool want = gs.ModeSaysMonster(me) || (shifter && Time.time < m_ShiftUntil);
+                bool want = gs.ModeSaysMonster(me) || (shifter && m_Shifted);
                 if (m_Role.isMonster != want) m_Role.SetMonster(want, false);
             }
             else if (m_WasForced) m_Role.SetMonster(PlayerPrefs.GetInt("monster", 0) == 1, false);
             m_WasForced = forced;
         }
         if (!m_Hud) return;
+        string vote = gs ? VoteLine(gs) : "";
         if (!gs || gs.CurrentMode == GameState.Mode.Casual)
         {
-            m_Hud.Line = "";
+            m_Hud.Line = vote;
             m_LastMode = gs ? gs.CurrentMode : (GameState.Mode)255;
             return;
         }
@@ -179,16 +192,21 @@ public class NetPlayer : NetworkBehaviour
             m_LastPhase = gs.CurrentPhase;
             m_Hud.Flash(gs.Banner.ToString(), 4f);
             m_ShiftReady = 0f;
+            m_Shifted = false;
         }
         string clock = gs.CurrentMode == GameState.Mode.Infection ? "" : "  " + Clock(gs.SecondsLeft);
         string line;
         if (gs.CurrentPhase == GameState.Phase.Ended) line = gs.Banner.ToString();
-        else if (shifter)
-            line = Time.time < m_ShiftUntil ? "SHIFTED " + Mathf.CeilToInt(m_ShiftUntil - Time.time) + "s" :
-                   Time.time >= m_ShiftReady ? "SHAPESHIFTER: CLICK RIGHT STICK" : "SHIFT AGAIN IN " + Mathf.CeilToInt(m_ShiftReady - Time.time) + "s";
+        else if (shifter) line = m_Shifted ? "MONSTER NOW: CLICK RIGHT STICK TO HIDE" : "SHAPESHIFTER: CLICK RIGHT STICK";
         else if (gs.ModeSaysMonster(me)) line = "YOU ARE THE MONSTER";
         else line = gs.CurrentMode == GameState.Mode.Shapeshifter ? "SOMEONE HERE IS NOT A GORILLA" : "DON'T GET RIPPED";
-        m_Hud.Line = GameState.ModeNames[(int)gs.CurrentMode] + clock + "\n" + line;
+        m_Hud.Line = GameState.ModeNames[(int)gs.CurrentMode] + clock + "\n" + line + (vote.Length > 0 ? "\n" + vote : "");
+    }
+
+    static string VoteLine(GameState gs)
+    {
+        if (gs.Voting) return "VOTING ENDS IN " + Mathf.CeilToInt(gs.VoteSecondsLeft) + "s";
+        return gs.HasNext ? "NEXT: " + gs.NextText : "";
     }
 
     static string Clock(float s)
@@ -243,6 +261,8 @@ public class NetPlayer : NetworkBehaviour
             rightHand.SetPositionAndRotation(m_Loco.rightHand.position, m_Loco.rightHand.rotation);
         }
         IsMonster = m_Role && m_Role.isMonster;
+        Kind = (byte)(m_Role ? m_Role.Kind : 0);
+        Weapons = m_Role ? m_Role.WeaponsRunning : (byte)0;
         if (m_LocalFur)
         {
             Color c = m_LocalFur.furColor;
@@ -256,6 +276,8 @@ public class NetPlayer : NetworkBehaviour
         }
         HoldLeft = m_LeftGrab && m_LeftGrab.HoldingGore;
         HoldRight = m_RightGrab && m_RightGrab.HoldingGore;
+        bool lamp = CaveSave.Lamp && CaveWorld.Instance && CaveWorld.Instance.Inside;
+        Gear = (byte)((m_LeftGrab ? m_LeftGrab.HeldToolTier : 0) | (m_RightGrab ? m_RightGrab.HeldToolTier : 0) << 3 | (lamp ? 64 : 0));
         string name = LocalName;
         if (Name.ToString() != name) Name = name;
     }
@@ -273,14 +295,19 @@ public class NetPlayer : NetworkBehaviour
     {
         if (!HasStateAuthority)
         {
-            int m = IsMonster ? 1 : 0;
+            int k = Kind;
+            int m = !IsMonster ? 0 : k > 0 && monsterForms != null && k <= monsterForms.Length && monsterForms[k - 1] ? 1 + k : 1;
             if (m != m_ShownMonster)
             {
                 m_ShownMonster = m;
                 if (gorillaAvatar) gorillaAvatar.gameObject.SetActive(m == 0);
                 if (monsterAvatar) monsterAvatar.gameObject.SetActive(m == 1);
-                if (avatarRoot) avatarRoot.localScale = Vector3.one * (m == 1 ? monsterScale : 1f);
+                if (monsterForms != null)
+                    for (int i = 0; i < monsterForms.Length; i++)
+                        if (monsterForms[i]) monsterForms[i].gameObject.SetActive(m == i + 2);
+                if (avatarRoot) avatarRoot.localScale = Vector3.one * (m >= 1 ? monsterScale : 1f);
             }
+            if (m >= 2) ShowWeapons(m - 2, Weapons);
             Vector3 f = FurRgb;
             if (fur && f != m_ShownFur)
             {
@@ -294,6 +321,7 @@ public class NetPlayer : NetworkBehaviour
                 av.remoteRightFingers = RightFingers;
             }
         }
+        if (!HasStateAuthority && Gear != m_ShownGear) ShowGear(Gear);
         if (m_Predicted != 0 && Time.time - m_PredictedAt > 3f)          // the owner never confirmed it
         {
             m_Predicted &= Ripped;
@@ -303,7 +331,79 @@ public class NetPlayer : NetworkBehaviour
         if (now != m_Shown) Show(now);
     }
 
-    ApeAvatar Shown => m_ShownMonster == 1 ? monsterAvatar : gorillaAvatar;
+    ApeAvatar Shown => m_ShownMonster == 1 ? monsterAvatar : m_ShownMonster >= 2 ? monsterForms[m_ShownMonster - 2] : gorillaAvatar;
+
+    MonsterArm[][] m_FormArms;
+
+    // Another player's chainsaw or drill: runs when theirs runs (it sounds and spins here too).
+    void ShowWeapons(int form, byte running)
+    {
+        m_FormArms ??= new MonsterArm[monsterForms.Length][];
+        var arms = m_FormArms[form] ??= monsterForms[form].GetComponentsInChildren<MonsterArm>(true);
+        foreach (var a in arms)
+            if (a) a.remoteRunning = (running & (a.right ? 2 : 1)) != 0;
+    }
+
+    IEnumerable<ApeAvatar> AllAvatars()
+    {
+        if (gorillaAvatar) yield return gorillaAvatar;
+        if (monsterAvatar) yield return monsterAvatar;
+        if (monsterForms != null)
+            foreach (var a in monsterForms)
+                if (a) yield return a;
+    }
+
+    // ------------------------------------------------------------------ mine gear on other players
+    int m_ShownGear = -1;
+    GameObject m_GearLeft, m_GearRight, m_GearLamp;
+    static readonly Color[] PickColors = { Color.gray, new Color(0.45f, 0.43f, 0.4f), new Color(0.75f, 0.76f, 0.78f), new Color(1f, 0.78f, 0.3f), new Color(0.55f, 0.95f, 1f) };
+
+    void ShowGear(byte gear)
+    {
+        m_ShownGear = gear;
+        SetPick(ref m_GearLeft, leftHand, gear & 7);
+        SetPick(ref m_GearRight, rightHand, (gear >> 3) & 7);
+        bool lamp = (gear & 64) != 0;
+        if (lamp && !m_GearLamp && head)
+        {
+            m_GearLamp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Destroy(m_GearLamp.GetComponent<Collider>());
+            m_GearLamp.name = "Head Lamp";
+            m_GearLamp.transform.SetParent(head, false);
+            m_GearLamp.transform.localPosition = new Vector3(0f, 0.08f, 0.08f);
+            m_GearLamp.transform.localScale = new Vector3(0.05f, 0.035f, 0.03f);
+            var m = new Material(Shader.Find("Standard")) { color = new Color(1f, 0.9f, 0.7f) };
+            m.EnableKeyword("_EMISSION");
+            m.SetColor("_EmissionColor", new Color(2f, 1.7f, 1.2f));
+            m_GearLamp.GetComponent<Renderer>().sharedMaterial = m;
+        }
+        if (m_GearLamp) m_GearLamp.SetActive(lamp);
+    }
+
+    static void SetPick(ref GameObject shown, Transform hand, int tier)
+    {
+        if (shown && shown.name != "Pickaxe " + tier) { Destroy(shown); shown = null; }
+        if (tier <= 0 || shown || !hand) return;
+        shown = new GameObject("Pickaxe " + tier);
+        shown.transform.SetParent(hand, false);
+        var wood = new Material(Shader.Find("Standard")) { color = new Color(0.45f, 0.3f, 0.18f) };
+        var metal = new Material(Shader.Find("Standard")) { color = PickColors[Mathf.Clamp(tier, 0, 4)] };
+        metal.SetFloat("_Metallic", tier >= 2 ? 0.8f : 0.1f);
+        metal.SetFloat("_Glossiness", 0.6f);
+        var handle = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        Destroy(handle.GetComponent<Collider>());
+        handle.transform.SetParent(shown.transform, false);
+        handle.transform.localPosition = new Vector3(0f, 0f, 0.25f);
+        handle.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+        handle.transform.localScale = new Vector3(0.035f, 0.32f, 0.035f);
+        handle.GetComponent<Renderer>().sharedMaterial = wood;
+        var headPiece = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        Destroy(headPiece.GetComponent<Collider>());
+        headPiece.transform.SetParent(shown.transform, false);
+        headPiece.transform.localPosition = new Vector3(0f, 0f, 0.56f);
+        headPiece.transform.localScale = new Vector3(0.05f, 0.42f, 0.05f);
+        headPiece.GetComponent<Renderer>().sharedMaterial = metal;
+    }
 
     void LateUpdate()
     {
@@ -355,9 +455,9 @@ public class NetPlayer : NetworkBehaviour
                 var w = a ? a.GetComponent<WoundSkin>() : null;
                 if (w) w.Clear();
             }
-        foreach (var a in new[] { gorillaAvatar, monsterAvatar })
+        foreach (var a in AllAvatars())
         {
-            var w = a ? a.GetComponent<WoundSkin>() : null;
+            var w = a.GetComponent<WoundSkin>();
             if (w) w.Clear();
         }
     }
@@ -402,8 +502,7 @@ public class NetPlayer : NetworkBehaviour
 
     void SetHidden(byte gone)
     {
-        if (gorillaAvatar) gorillaAvatar.hiddenParts = gone;
-        if (monsterAvatar) monsterAvatar.hiddenParts = gone;
+        foreach (var a in AllAvatars()) a.hiddenParts = gone;
     }
 
     // Your own body: missing arms can't climb or grab; no head and you're dead until you respawn.

@@ -1,0 +1,324 @@
+{
+ "items": [
+  {
+   "name": "M_CaveRock",
+   "color": [
+    0.36,
+    0.33,
+    0.3
+   ],
+   "tex": "CaveRock",
+   "metal": 0.0,
+   "smooth": 0.1,
+   "emission": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "M_Timber",
+   "color": [
+    0.45,
+    0.32,
+    0.2
+   ],
+   "tex": "Timber",
+   "metal": 0.0,
+   "smooth": 0.1,
+   "emission": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "M_Rail",
+   "color": [
+    0.32,
+    0.22,
+    0.16
+   ],
+   "tex": "",
+   "metal": 0.6,
+   "smooth": 0.35,
+   "emission": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "M_Cart",
+   "color": [
+    0.3,
+    0.2,
+    0.13
+   ],
+   "tex": "",
+   "metal": 0.4,
+   "smooth": 0.25,
+   "emission": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "M_Lantern",
+   "color": [
+    1.0,
+    0.78,
+    0.45
+   ],
+   "tex": "",
+   "metal": 0.0,
+   "smooth": 0.1,
+   "emission": [
+    3.0,
+    1.8,
+    0.7
+   ]
+  },
+  {
+   "name": "M_LanternIron",
+   "color": [
+    0.12,
+    0.11,
+    0.1
+   ],
+   "tex": "",
+   "metal": 0.7,
+   "smooth": 0.3,
+   "emission": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "M_CrystalCyan",
+   "color": [
+    0.35,
+    0.9,
+    1.0
+   ],
+   "tex": "",
+   "metal": 0.0,
+   "smooth": 0.9,
+   "emission": [
+    0.4,
+    1.6,
+    2.2
+   ]
+  },
+  {
+   "name": "M_CrystalPurple",
+   "color": [
+    0.72,
+    0.42,
+    1.0
+   ],
+   "tex": "",
+   "metal": 0.0,
+   "smooth": 0.9,
+   "emission": [
+    1.2,
+    0.5,
+    2.2
+   ]
+  },
+  {
+   "name": "M_Lava",
+   "color": [
+    1.0,
+    0.4,
+    0.08
+   ],
+   "tex": "",
+   "metal": 0.0,
+   "smooth": 0.1,
+   "emission": [
+    4.0,
+    1.2,
+    0.2
+   ]
+  },
+  {
+   "name": "M_Bone",
+   "color": [
+    0.86,
+    0.82,
+    0.7
+   ],
+   "tex": "",
+   "metal": 0.0,
+   "smooth": 0.25,
+   "emission": [
+    0.16,
+    0.15,
+    0.12
+   ]
+  },
+  {
+   "name": "M_Fungus",
+   "color": [
+    0.4,
+    1.0,
+    0.85
+   ],
+   "tex": "",
+   "metal": 0.0,
+   "smooth": 0.1,
+   "emission": [
+    0.3,
+    1.6,
+    1.2
+   ]
+  },
+  {
+   "name": "M_Day",
+   "color": [
+    0.85,
+    0.92,
+    1.0
+   ],
+   "tex": "",
+   "metal": 0.0,
+   "smooth": 0.1,
+   "emission": [
+    2.5,
+    2.8,
+    3.2
+   ]
+  },
+  {
+   "name": "M_OreRock",
+   "color": [
+    0.56,
+    0.52,
+    0.47
+   ],
+   "tex": "CaveRock",
+   "metal": 0.0,
+   "smooth": 0.1,
+   "emission": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "M_Coal",
+   "color": [
+    0.03,
+    0.03,
+    0.035
+   ],
+   "tex": "",
+   "metal": 0.0,
+   "smooth": 0.9,
+   "emission": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "M_Iron",
+   "color": [
+    0.7,
+    0.36,
+    0.17
+   ],
+   "tex": "",
+   "metal": 0.15,
+   "smooth": 0.4,
+   "emission": [
+    0.09,
+    0.035,
+    0.012
+   ]
+  },
+  {
+   "name": "M_Gold",
+   "color": [
+    1.0,
+    0.8,
+    0.3
+   ],
+   "tex": "",
+   "metal": 0.35,
+   "smooth": 0.75,
+   "emission": [
+    0.5,
+    0.36,
+    0.06
+   ]
+  },
+  {
+   "name": "M_Ruby",
+   "color": [
+    0.85,
+    0.05,
+    0.12
+   ],
+   "tex": "",
+   "metal": 0.0,
+   "smooth": 0.95,
+   "emission": [
+    1.0,
+    0.02,
+    0.08
+   ]
+  },
+  {
+   "name": "M_Diamond",
+   "color": [
+    0.9,
+    0.97,
+    1.0
+   ],
+   "tex": "",
+   "metal": 0.0,
+   "smooth": 0.98,
+   "emission": [
+    0.7,
+    0.85,
+    1.0
+   ]
+  },
+  {
+   "name": "M_Basalt",
+   "color": [
+    0.12,
+    0.11,
+    0.11
+   ],
+   "tex": "Basalt",
+   "metal": 0.0,
+   "smooth": 0.1,
+   "emission": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "M_Black",
+   "color": [
+    0.01,
+    0.01,
+    0.01
+   ],
+   "tex": "",
+   "metal": 0.0,
+   "smooth": 0.1,
+   "emission": [
+    0,
+    0,
+    0
+   ]
+  }
+ ]
+}

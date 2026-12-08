@@ -4,8 +4,9 @@ using UnityEngine.SceneManagement;
 
 /// <summary>
 /// The in-game computer: poke the keys with your pointer finger. Pages (tabs across the top of the screen):
-/// join a room by code or a public room, your name, fur colour, turning, the room's game mode, monster or
-/// gorilla, and the map. Settings are saved.
+/// join a room by code or a public room, your name, fur colour, turning, vote for the room's next game mode,
+/// monster or gorilla (Casual only: the other modes pick the monster), and vote for the next map (on your own,
+/// out of a room, it just takes you there). Settings are saved.
 /// </summary>
 public class GorillaComputer : MonoBehaviour
 {
@@ -14,14 +15,14 @@ public class GorillaComputer : MonoBehaviour
     enum Page { Room, Name, Color, Turn, Mode, Monster, Map }
 
     static readonly string[] PageNames = { "ROOM", "NAME", "COLOR", "TURN", "MODE", "MONSTER", "MAP" };
-    static readonly string[] Maps = { "GorillaTest", "GorillaForest", "GorillaBigForest" };
-    static readonly string[] MapNames = { "SCHOOL", "FOREST", "BIG FOREST" };
+    static string[] Maps => GameState.Maps;
+    static string[] MapNames => GameState.MapNames;
     static readonly string[] ModeHelp = { "PICK YOUR OWN SIDE", "RIPPED GORILLAS TURN", "ONE MONSTER, 3 MINUTES", "WHO IS IT?" };
     const string Bright = "#8CFF9A", Dim = "#2C7040", Note = "#FFB050";
 
     Page m_Page;
     string m_Code = "", m_Name = "", m_Status = "OFFLINE", m_Note = "";
-    int m_Channel, m_Map, m_ModePick = -1;
+    int m_Channel, m_Map;
     readonly int[] m_Rgb = new int[3];
     AudioSource m_Click;
     float m_NextRedraw;
@@ -97,34 +98,40 @@ public class GorillaComputer : MonoBehaviour
                 else if (digit) ApeTurn.Speed = key[0] - '0';
                 break;
             case Page.Mode:
-                if (digit && key[0] >= '1' && key[0] <= '4') m_ModePick = key[0] - '1';
-                else if (key == "ENTER" && m_ModePick >= 0)
+                if (digit && key[0] >= '1' && key[0] <= '4')
                 {
-                    if (GameState.Instance)
-                    {
-                        GameState.Instance.RPC_SetMode((byte)m_ModePick);
-                        m_Note = "STARTING " + GameState.ModeNames[m_ModePick];
-                    }
-                    else m_Note = "JOIN A ROOM FIRST";
+                    if (InRoom) GameState.Instance.RPC_Vote(false, (byte)(key[0] - '1'));
+                    else m_Note = "JOIN A ROOM TO VOTE";
                 }
                 break;
             case Page.Monster:
-                if (PlayerRole.Local && PlayerRole.Local.lockedByMode) m_Note = "THE GAME MODE PICKS THE MONSTER";
+                if (PlayerRole.Local && key == "OPT3")                       // next monster you own
+                {
+                    int k = CaveSave.MonsterKind;
+                    for (int i = 1; i <= MonsterKinds.Count; i++)
+                    {
+                        int next = (k + i) % MonsterKinds.Count;
+                        if (CaveSave.OwnsMonster(next)) { PlayerRole.Local.Wear(next); break; }
+                    }
+                    if (CaveSave.MonsterKind == k) m_Note = "BUY MORE MONSTERS IN THE MINE'S MONSTER LAB";
+                }
+                else if (PlayerRole.Local && PlayerRole.Local.lockedByMode) m_Note = "THE GAME MODE PICKS THE MONSTER";
                 else if (PlayerRole.Local && (key == "OPT1" || key == "OPT2")) PlayerRole.Local.SetMonster(key == "OPT1");
                 break;
             case Page.Map:
-                if (key == "OPT1") m_Map = 0;
-                else if (key == "OPT2") m_Map = 1;
-                else if (key == "OPT3") m_Map = 2;
-                else if (key == "ENTER" && Maps[m_Map] != SceneManager.GetActiveScene().name)
+                int pick = key == "OPT1" ? 0 : key == "OPT2" ? 1 : key == "OPT3" ? 2 : -1;
+                if (InRoom)
                 {
-                    if (GorillaNetwork.Instance) GorillaNetwork.Instance.ChangeMap(Maps[m_Map]);   // same room, new map
-                    else SceneManager.LoadScene(Maps[m_Map]);
+                    if (pick >= 0) GameState.Instance.RPC_Vote(true, (byte)pick);   // the room votes; nobody leaves alone
                 }
+                else if (pick >= 0) m_Map = pick;
+                else if (key == "ENTER" && Maps[m_Map] != SceneManager.GetActiveScene().name) SceneManager.LoadScene(Maps[m_Map]);
                 break;
         }
         PlayerPrefs.Save();
     }
+
+    static bool InRoom => GameState.Instance && GameState.Instance.Object && GameState.Instance.Object.IsValid;
 
     void Join(string code)
     {
@@ -147,7 +154,7 @@ public class GorillaComputer : MonoBehaviour
         string status = GorillaNetwork.Instance ? GorillaNetwork.Instance.Status : m_Status;
         bool changed = status != m_Status;
         m_Status = status;
-        if (changed || ((m_Page == Page.Mode || m_Page == Page.Room) && Time.time >= m_NextRedraw))
+        if (changed || ((m_Page == Page.Mode || m_Page == Page.Room || m_Page == Page.Map) && Time.time >= m_NextRedraw))
         {
             m_NextRedraw = Time.time + 1f;
             Redraw();
@@ -168,6 +175,29 @@ public class GorillaComputer : MonoBehaviour
             s += "  " + t / 60 + ":" + (t % 60).ToString("00");
         }
         return s;
+    }
+
+    // "VOTE ENDS IN 12s" or "NEXT: BIG FOREST HUNT"
+    static void VoteHeader(StringBuilder sb)
+    {
+        var gs = GameState.Instance;
+        if (!InRoom) { sb.Append('\n'); return; }
+        if (gs.Voting) sb.Append(Col(Note, "VOTE ENDS IN " + Mathf.CeilToInt(gs.VoteSecondsLeft) + "s"));
+        else if (gs.HasNext) sb.Append(Col(Note, "NEXT: " + gs.NextText));
+        else sb.Append("FIRST VOTE STARTS A 20s VOTE");
+        sb.Append('\n').Append('\n');
+    }
+
+    // one choice with its votes; yours is lit up
+    static string VoteRow(bool map, int i, string label)
+    {
+        var gs = GameState.Instance;
+        if (!InRoom) return "  " + label;
+        var me = gs.Runner.LocalPlayer;
+        int mine = map ? gs.MapVoteOf(me) : gs.ModeVoteOf(me);
+        int n = gs.Count(map, i);
+        string text = label + (n > 0 ? "  [" + n + "]" : "");
+        return i == mine ? Col(Bright, "> " + text) : "  " + text;
     }
 
     void Redraw()
@@ -200,25 +230,38 @@ public class GorillaComputer : MonoBehaviour
                 sb.Append("\n\nRIGHT STICK TURNS YOU.\nOPTION 1: SNAP\nOPTION 2: SMOOTH\nOPTION 3: NONE\nNUMBERS 0-9: SPEED");
                 break;
             case Page.Mode:
-                sb.Append("ROOM MODE: ").Append(RoomMode()).Append("\n\n");
+                sb.Append("ROOM MODE: ").Append(RoomMode()).Append('\n');
+                VoteHeader(sb);
                 for (int i = 0; i < GameState.ModeNames.Length; i++)
-                {
-                    string line = (i + 1) + " " + GameState.ModeNames[i] + " - " + ModeHelp[i];
-                    sb.Append(i == m_ModePick ? Col(Bright, "> " + line) : "  " + line).Append('\n');
-                }
-                sb.Append("PRESS 1-4, THEN ENTER");
+                    sb.Append(VoteRow(false, i, (i + 1) + " " + GameState.ModeNames[i] + " - " + ModeHelp[i])).Append('\n');
+                sb.Append(InRoom ? "PRESS 1-4 TO VOTE" : "JOIN A ROOM TO VOTE");
                 break;
             case Page.Monster:
                 bool m = PlayerRole.Local && PlayerRole.Local.isMonster;
-                sb.Append("YOU ARE: ").Append(m ? "THE MONSTER" : "A GORILLA").Append("\n\n");
-                if (PlayerRole.Local && PlayerRole.Local.lockedByMode) sb.Append("THE GAME MODE PICKS\nWHO IS THE MONSTER.");
-                else sb.Append("ONLY THE MONSTER CAN RIP,\nCRUSH, PUNCH OR CHOP.\nOPTION 1: BE THE MONSTER\nOPTION 2: BE A GORILLA");
+                int kind = PlayerRole.Local ? PlayerRole.Local.Kind : 0;
+                sb.Append("YOU ARE: ").Append(m ? MonsterKinds.Names[kind] : "A GORILLA").Append("\n");
+                sb.Append("YOUR MONSTER: ").Append(MonsterKinds.Names[CaveSave.MonsterKind]).Append(" (").Append(MonsterKinds.Weapons[CaveSave.MonsterKind]).Append(")\n\n");
+                if (PlayerRole.Local && PlayerRole.Local.lockedByMode) sb.Append("THE GAME MODE PICKS\nWHO IS THE MONSTER.\n");
+                else sb.Append("OPTION 1: BE THE MONSTER\nOPTION 2: BE A GORILLA\n");
+                sb.Append("OPTION 3: NEXT MONSTER YOU OWN");
                 break;
             default:
-                sb.Append("MAP: ").Append(MapNames[m_Map]).Append("\n\n");
-                for (int i = 0; i < MapNames.Length; i++)
-                    sb.Append(i == m_Map ? Col(Bright, "OPTION " + (i + 1) + ": " + MapNames[i]) : "OPTION " + (i + 1) + ": " + MapNames[i]).Append('\n');
-                sb.Append("PRESS ENTER TO GO THERE\n\n").Append(Col(Dim, "GORE SOUNDS: ICYSOAP (ITCH.IO)"));
+                if (InRoom)
+                {
+                    sb.Append("MAP: ").Append(MapNames[Mathf.Max(0, GameState.MapIndex(SceneManager.GetActiveScene().name))]).Append('\n');
+                    VoteHeader(sb);
+                    for (int i = 0; i < MapNames.Length; i++)
+                        sb.Append(VoteRow(true, i, "OPTION " + (i + 1) + ": " + MapNames[i])).Append('\n');
+                    sb.Append("PRESS AN OPTION TO VOTE").Append('\n');
+                }
+                else
+                {
+                    sb.Append("MAP: ").Append(MapNames[m_Map]).Append('\n').Append('\n');
+                    for (int i = 0; i < MapNames.Length; i++)
+                        sb.Append(i == m_Map ? Col(Bright, "OPTION " + (i + 1) + ": " + MapNames[i]) : "OPTION " + (i + 1) + ": " + MapNames[i]).Append('\n');
+                    sb.Append("PRESS ENTER TO GO THERE").Append('\n');
+                }
+                sb.Append('\n').Append(Col(Dim, "GORE SOUNDS: ICYSOAP (ITCH.IO)"));
                 break;
         }
         if (m_Note.Length > 0) sb.Append('\n').Append(Col(Note, m_Note));

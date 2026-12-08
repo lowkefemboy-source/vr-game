@@ -318,7 +318,8 @@ public static class SchoolSetup
         outTex.Apply();
         RenderTexture.active = null;
         Directory.CreateDirectory(Path.GetDirectoryName(path));
-        File.WriteAllBytes(path, outTex.EncodeToPNG());
+        try { File.WriteAllBytes(path, outTex.EncodeToPNG()); }
+        catch (IOException e) { Debug.LogWarning("[Preview] couldn't save " + path + " (is it open in another program?): " + e.Message); }   // only a picture: never stop the build for it
         Object.DestroyImmediate(cam.gameObject);
         Object.DestroyImmediate(rt);
         Object.DestroyImmediate(outTex);

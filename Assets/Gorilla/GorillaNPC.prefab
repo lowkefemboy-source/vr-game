@@ -345,6 +345,20 @@ MonoBehaviour:
   strandMaterial: {fileID: 2100000, guid: 1770038dd2b3942459e8af73aa8234e7, type: 2}
   chunkMaterial: {fileID: 2100000, guid: 2e1f90bf986eb5c4ba8cd6b182e50730, type: 2}
   boneMaterial: {fileID: 2100000, guid: c4e5b443d5461bb4ba6a73b929b64f1b, type: 2}
+  cutFaceMaterial: {fileID: 2100000, guid: 73a9def47404525449700092df394048, type: 2}
+  cutFaceRelief: {fileID: 2800000, guid: f7799b96c6fd32d4681f06f3cf3c027f, type: 3}
+  organMaterials:
+  - {fileID: 2100000, guid: 7eee8c06533346741b41bf7fe979fa39, type: 2}
+  - {fileID: 2100000, guid: f2834046a9d0ca8438fbff4e57435556, type: 2}
+  - {fileID: 2100000, guid: 87a528f5594e0ae40bd6ac981c76c4e3, type: 2}
+  - {fileID: 2100000, guid: d1d831e415e92554289bcb60913033eb, type: 2}
+  - {fileID: 2100000, guid: 9bb2b9e6c386dfd4c9d4acb44e9a2571, type: 2}
+  - {fileID: 2100000, guid: b127ceb6ec36764439ff87b4fda94b8b, type: 2}
+  fiberMaterials:
+  - {fileID: 2100000, guid: 4aad50cee1f44484ea64c844572010df, type: 2}
+  - {fileID: 2100000, guid: e048edbf2a2b17c478552f342a394bd2, type: 2}
+  - {fileID: 2100000, guid: 41d972159d5aef843b54301261862034, type: 2}
+  - {fileID: 2100000, guid: 1770038dd2b3942459e8af73aa8234e7, type: 2}
   bloodHitLayers:
     serializedVersion: 2
     m_Bits: 4294963707

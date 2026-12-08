@@ -54,7 +54,7 @@ MATS = {
     "M_Water": S(None, (0.02, 0.035, 0.035, 0.82), smooth=0.95, mode="transparent", collide=False, static=False),
     "M_Tent": S("Tent", smooth=0.05, tile=(2.0, 2.0)), "M_Char": S("Char", smooth=0.02, tile=(1.5, 1.5)),
     "M_Metal": S(None, (0.3, 0.19, 0.12), smooth=0.3, metal=0.5),
-    "M_Shaft": S("Shaft", (1.0, 0.78, 0.5, 0.07), shader="shaft", collide=False, static=False),
+    "M_Shaft": S("Shaft", (1.0, 0.74, 0.46, 0.085), shader="shaft", collide=False, static=False),
     "M_Blood": S("Blood", smooth=0.6, mode="cutout", collide=False), "M_Black": S(None, (0.01, 0.01, 0.01), collide=False),
     "M_Paint": S(None, (0.82, 0.78, 0.66), smooth=0.1, collide=False), "M_Rope": S(None, (0.45, 0.37, 0.24), smooth=0.05, collide=False),
     "M_Lamp": S(None, (1.0, 0.75, 0.4), smooth=0.5, emit=(2.5, 1.5, 0.6), collide=False),
@@ -295,6 +295,11 @@ PATHS = [[(0, 0), (12, -14), (24, -30), (38, -42)],
          [(0, 0), (18, 16), (36, 34), (46, 44)]]
 POIS = {"spawn": ((0, 0), 16), "camp": ((38, -42), 10), "cabin": ((-72, -68), 11), "tower": ((-58, 56), 7)}
 GIANTS = [(40, 40, 0), (52, 30, 1), (33, 54, 2), (58, 52, 0), (-30, -8, 1), (72, -52, 2), (-92, 18, 0), (96, 72, 1), (-20, 70, 0)]
+GLADES = [(-26, 30, 11), (28, 6, 9), (-62, -22, 12), (64, 18, 11), (14, -62, 11), (-42, 88, 12), (92, -36, 12), (-100, 60, 12), (100, 104, 10)]
+
+
+def in_glade(x, y, pad=0.0):
+    return any(math.hypot(x - gx, y - gy) < gr + pad for gx, gy, gr in GLADES)
 
 
 def heights():
@@ -366,7 +371,11 @@ def creek_d(x, y):
 def build_ground():
     pd = PATH_D
     rockw = smoothstep(0.55, 0.95, SLOPE) + 0.6 * smoothstep(0.62, 0.8, nsample(NM, GX * 1.7, GY * 1.7)) * np.exp(-((GX - 82) ** 2 + (GY - 82) ** 2) / 40 ** 2)
-    mossw = smoothstep(0.45, 0.72, nsample(NM, GX, GY)) * 0.9 + 0.75 * np.exp(-(CREEK_D / 8) ** 2)
+    mossw = smoothstep(0.3, 0.6, nsample(NM, GX, GY)) * 0.95 + 0.75 * np.exp(-(CREEK_D / 8) ** 2)
+    for gx, gy, gr in GLADES:                                       # glades: soft green floors
+        mossw = mossw + 0.6 * smoothstep(gr * 1.1, gr * 0.5, np.hypot(GX - gx, GY - gy))
+    sd = np.hypot(GX, GY)                                           # the spawn clearing: a mossy ring round a trodden middle
+    mossw = mossw + 0.7 * smoothstep(5.0, 9.0, sd) * smoothstep(18.0, 12.0, sd)
     pathw = smoothstep(2.4, 0.9, pd + 0.6 * (nsample(N3, GX, GY) - 0.5))
     rockw, mossw = np.clip(rockw, 0, 1), np.clip(mossw * (1 - rockw) * (1 - pathw), 0, 1)
     CH = 20
@@ -966,13 +975,17 @@ def scatter():
     tries = 0
     counts = {"fir": 0, "broad": 0, "snag": 0}
     goal = {"fir": 560, "broad": 120, "snag": 60}
-    while tries < 60000 and any(counts[k] < goal[k] for k in counts):
+    goal["snag"] = 85
+    while tries < 120000 and any(counts[k] < goal[k] for k in counts):
         tries += 1
         x, y = rnd(-137, 137), rnd(-137, 137)
         dens = nsample(N2, x * 0.6, y * 0.6)
         near_creek = creek_d(x, y) < 22
-        kind = "broad" if (near_creek and R.random() < 0.55) or R.random() < 0.08 else ("snag" if R.random() < 0.09 else "fir")
-        if counts[kind] >= goal[kind] or R.random() > 0.35 + dens * 0.9 or blocked(x, y, 0.5) or slope_at(x, y) > 1.1:
+        kind = "broad" if (near_creek and R.random() < 0.55) or R.random() < 0.08 else ("snag" if R.random() < 0.12 else "fir")
+        keep = min(1.0, max(0.06, 1.7 * dens - 0.45))               # groves where the noise is high, gaps where it is low
+        if counts[kind] >= goal[kind] or R.random() > keep or blocked(x, y, 0.5) or slope_at(x, y) > 1.1:
+            continue
+        if kind != "snag" and in_glade(x, y):
             continue
         rad = {"fir": 2.6, "broad": 3.6, "snag": 1.8}[kind]
         if not free(x, y, rad):
@@ -980,7 +993,8 @@ def scatter():
         occupy(x, y, rad)
         counts[kind] += 1
         if kind == "fir":
-            place("Fir%d" % R.randint(1, 4), x, y, tilt=(rnd(-0.02, 0.02), rnd(-0.02, 0.02)), s=rnd(0.85, 1.2), sink=0.15)
+            lean = 0.2 if R.random() < 0.06 else 0.02                # now and then one leans hard
+            place("Fir%d" % R.randint(1, 4), x, y, tilt=(rnd(-lean, lean), rnd(-lean, lean)), s=rnd(0.85, 1.2), sink=0.15)
         elif kind == "broad":
             place("Broad%d" % R.randint(1, 3), x, y, tilt=(rnd(-0.04, 0.04), rnd(-0.04, 0.04)), s=rnd(0.85, 1.15), sink=0.1)
         else:
@@ -1047,17 +1061,24 @@ def undergrowth():
             g = geo("K_%d_%d" % (ci + 3, cj + 3), colors=True)
             x0, y0 = ci * CH - CH / 2, cj * CH - CH / 2
             rng = random.Random(1000 + ci * 17 + cj)
-            for _ in range(380):
+            for _ in range(760):
                 x, y = x0 + rng.uniform(0, CH), y0 + rng.uniform(0, CH)
                 if abs(x) > 137 or abs(y) > 137 or path_d(x, y) < 1.4 or creek_d(x, y) < 3.2:
                     continue
                 inpoi = any(math.hypot(x - cx, y - cy) < r * 0.7 for (cx, cy), r in POIS.values())
+                if inpoi and math.hypot(x, y) > 8.5 and rng.random() < 0.5:    # ferns round the edge of the spawn
+                    inpoi = False
                 m = float(nsample(NM, x, y))
+                glade = in_glade(x, y)
+                if m < 0.3 and not glade and rng.random() < 0.55:          # bare litter between the patches
+                    continue
                 z = hgt(x, y)
                 p = Vector((x, y, z - 0.03))
                 roll = rng.random()
-                if roll < 0.4 and not inpoi and m > 0.3:
-                    fern(g, p, rng.uniform(0.6, 1.3), rng)
+                if glade and roll < 0.55:
+                    grass(g, p, rng.uniform(0.35, 0.7), rng)
+                elif roll < (0.62 if m > 0.42 else 0.3) and not inpoi:
+                    fern(g, p, rng.uniform(0.7, 1.5), rng)
                 elif roll < 0.52 and not inpoi:
                     bush(g, p, rng.uniform(0.7, 1.3), rng)
                 elif roll < 0.8:
@@ -1310,7 +1331,9 @@ def spawn_area():
 def light_shafts():
     g = geo("X_Shafts", colors=False)
     sun = (MARK["SUN_B"] - MARK["SUN_A"]).normalized()
-    for (x, y) in ((-6, 6), (5, -4), (-2, -9), (44, 44), (36, 36), (50, 36), (-40, 40), (-24, -6), (20, -20), (-60, -60), (10, 30), (60, -30)):
+    spots = [(-6, 6), (5, -4), (-2, -9), (7, 9), (44, 44), (36, 36), (50, 36), (-40, 40), (-24, -6), (20, -20), (-60, -60), (10, 30), (60, -30)]
+    spots += [(gx + 2, gy - 1) for gx, gy, gr in GLADES] + [(gx - 3, gy + 2) for gx, gy, gr in GLADES[:5]]
+    for (x, y) in spots:
         z = hgt(x, y)
         top = Vector((x, y, z)) - sun * 26
         bottom = Vector((x, y, z - 1.0))
@@ -1323,7 +1346,7 @@ def light_shafts():
 
 def markers_misc():
     MARK["SUN_A"] = Vector((0, 0, 0))
-    MARK["SUN_B"] = Vector((math.cos(math.radians(-20)) * 0.96, math.sin(math.radians(-20)) * 0.96, -0.26))
+    MARK["SUN_B"] = Vector((math.cos(math.radians(-20)) * 0.93, math.sin(math.radians(-20)) * 0.93, -0.37))
     MARK["CAL_O"] = Vector((0, 0, 0))
     MARK["CAL_X"] = Vector((1, 0, 0))
     MARK["CAL_Y"] = Vector((0, 1, 0))
@@ -1485,12 +1508,19 @@ light_shafts()
 with open(os.path.join(OUT, "BigForest_Instances.json"), "w") as f:
     json.dump({"protos": PROTOS, "items": INST}, f, separators=(",", ":"))
 objs = flush(MATS_B)
-for ob in bpy.data.objects:
-    ob.select_set(ob.type in ('MESH', 'EMPTY'))
-bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, "BigForest.fbx"), use_selection=True, object_types={'MESH', 'EMPTY'},
-                         use_mesh_modifiers=True, mesh_smooth_type='FACE', apply_unit_scale=True, apply_scale_options='FBX_SCALE_ALL',
-                         axis_forward='-Z', axis_up='Y', bake_space_transform=True, add_leaf_bones=False, path_mode='STRIP',
-                         colors_type='LINEAR')
+
+
+def export(fname, pick):
+    for ob in bpy.data.objects:
+        ob.select_set(pick(ob))
+    bpy.ops.export_scene.fbx(filepath=os.path.join(OUT, fname), use_selection=True, object_types={'MESH', 'EMPTY'},
+                             use_mesh_modifiers=True, mesh_smooth_type='FACE', apply_unit_scale=True, apply_scale_options='FBX_SCALE_ALL',
+                             axis_forward='-Z', axis_up='Y', bake_space_transform=True, add_leaf_bones=False, path_mode='STRIP',
+                             colors_type='LINEAR')
+
+
+export("BigForest.fbx", lambda ob: ob.type in ('MESH', 'EMPTY') and not ob.name.startswith("K_"))
+export("BigForest_Undergrowth.fbx", lambda ob: ob.type == 'MESH' and ob.name.startswith("K_"))
 tris = {}
 for o in bpy.data.objects:
     if o.type == 'MESH':

@@ -54,3 +54,8 @@ crashlytics-build.properties
 # Photon Fusion SDK and its App ID settings (import the SDK from photonengine.com)
 /Assets/Photon/
 /Assets/Photon.meta
+
+# Python caches and raw key art renders (finish.py makes the finished pictures from them)
+__pycache__/
+*.pyc
+Ape_PlayerModel/keyart/raw_*.png

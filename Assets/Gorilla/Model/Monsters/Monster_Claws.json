@@ -1,0 +1,106 @@
+{
+ "materials": [
+  {
+   "color": [
+    0.55,
+    0.55,
+    0.55
+   ],
+   "rough": 0.28,
+   "metal": 0.1,
+   "tex": "Stalker_Plate.png",
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Stalker_Plate"
+  },
+  {
+   "color": [
+    0.86,
+    0.82,
+    0.72
+   ],
+   "rough": 0.25,
+   "metal": 0.05,
+   "tex": null,
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Stalker_Claw"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.05,
+   "metal": 0.0,
+   "tex": "Stalker_EyeTex.png",
+   "emit": [
+    2.8,
+    2.8,
+    2.8
+   ],
+   "emit_tex": "Stalker_EyeTexGlow.png",
+   "clip": false,
+   "tile": 1.0,
+   "name": "Stalker_Eye"
+  },
+  {
+   "color": [
+    0.8,
+    0.76,
+    0.66
+   ],
+   "rough": 0.3,
+   "metal": 0.0,
+   "tex": null,
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Stalker_Teeth"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.36,
+   "metal": 0.1,
+   "tex": "Stalker_Chitin.png",
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Stalker_Chitin"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.38,
+   "metal": 0.05,
+   "tex": "Stalker_Belly.png",
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Stalker_Belly"
+  }
+ ],
+ "rigid": [
+  "W_thumb_03.L_Claw",
+  "W_index_03.L_Claw",
+  "W_middle_03.L_Claw",
+  "W_thumb_03.R_Claw",
+  "W_index_03.R_Claw",
+  "W_middle_03.R_Claw"
+ ]
+}

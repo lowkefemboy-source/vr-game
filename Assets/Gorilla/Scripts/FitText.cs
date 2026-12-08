@@ -13,7 +13,11 @@ public class FitText : MonoBehaviour
     MeshRenderer m_Renderer;
     bool m_Fitted;
 
-    void Awake() => m_Renderer = GetComponent<MeshRenderer>();
+    void Awake()
+    {
+        m_Renderer = GetComponent<MeshRenderer>();
+        DepthText.Apply(GetComponent<TextMesh>());         // hidden behind things, not drawn through walls
+    }
 
     void LateUpdate()
     {

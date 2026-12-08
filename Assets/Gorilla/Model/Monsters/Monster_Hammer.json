@@ -1,0 +1,118 @@
+{
+ "materials": [
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.85,
+   "metal": 0.0,
+   "tex": "Quake_Rock.png",
+   "emit": [
+    1.6,
+    1.2,
+    1.0
+   ],
+   "emit_tex": "Quake_RockGlow.png",
+   "clip": false,
+   "tile": 1.0,
+   "name": "Quake_Rock"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.5,
+   "metal": 0.45,
+   "tex": "Quake_Iron.png",
+   "emit": null,
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Quake_Iron"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.1,
+   "metal": 0.0,
+   "tex": "Quake_EyeTex.png",
+   "emit": [
+    3.0,
+    3.0,
+    3.0
+   ],
+   "emit_tex": "Quake_EyeTexGlow.png",
+   "clip": false,
+   "tile": 1.0,
+   "name": "Quake_Eye"
+  },
+  {
+   "color": [
+    0.9,
+    0.35,
+    0.05
+   ],
+   "rough": 0.3,
+   "metal": 0.0,
+   "tex": null,
+   "emit": [
+    1.6,
+    0.45,
+    0.05
+   ],
+   "emit_tex": null,
+   "clip": false,
+   "tile": 1.0,
+   "name": "Quake_Teeth"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.85,
+   "metal": 0.0,
+   "tex": "Quake_Body.png",
+   "emit": [
+    1.7,
+    1.25,
+    1.0
+   ],
+   "emit_tex": "Quake_BodyGlow.png",
+   "clip": false,
+   "tile": 1.0,
+   "name": "Quake_Body"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "rough": 0.8,
+   "metal": 0.0,
+   "tex": "Quake_Chest.png",
+   "emit": [
+    1.9,
+    1.4,
+    1.1
+   ],
+   "emit_tex": "Quake_ChestGlow.png",
+   "clip": false,
+   "tile": 1.0,
+   "name": "Quake_Chest"
+  }
+ ],
+ "rigid": [
+  "W_hand.L_Hammer",
+  "W_hand.R_Hammer"
+ ]
+}

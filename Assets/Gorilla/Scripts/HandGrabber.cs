@@ -25,6 +25,7 @@ public class HandGrabber : MonoBehaviour
     GorePart m_HeldPart;
     IPullable m_Pull;
     GoreWeapon m_Weapon;
+    MiningTool m_Tool;
     PlayerRole m_Role;
     Vector3 m_LocalPoint, m_HandLocal, m_LastPos, m_Velocity;
     bool m_WasDown, m_PartAttached, m_Static;
@@ -35,11 +36,17 @@ public class HandGrabber : MonoBehaviour
     readonly Collider[] m_Hits = new Collider[12];
 
     public bool IsMonster => m_Role && m_Role.isMonster;
+    /// <summary>The monster weapon on this hand, if your monster has one (set by PlayerRole).</summary>
+    [System.NonSerialized] public MonsterArm arm;
     public Vector3 Velocity => m_Velocity;
     public float Scale => transform.lossyScale.x;
     /// <summary>Holding a torn-off body part or chunk (other players see it in your hand).</summary>
     public bool HoldingGore => m_Held && !m_Static && m_Held.GetComponent<GoreImpact>() != null;
     public bool IsHolding(GameObject go) => m_Held && m_Held.gameObject == go;
+    /// <summary>Something is in this hand (a held hand doesn't punch ore).</summary>
+    public bool Holding => m_Held;
+    /// <summary>The pickaxe in this hand, if any (tier 1-4, 0 = none).</summary>
+    public int HeldToolTier => m_Tool ? m_Tool.tier : 0;
 
     /// <summary>Put something in this hand right away (a head you just tore off another player).</summary>
     public void ForceGrab(Rigidbody rb, bool keepPose = false)
@@ -115,6 +122,12 @@ public class HandGrabber : MonoBehaviour
     {
         bool down = false;
         m_Device = InputDevices.GetDeviceAtXRNode(node);
+        if (arm && arm.ReplacesHand)                    // a chainsaw or drill where the hand was: nothing to grab with
+        {
+            if (m_Held) Drop();
+            m_WasDown = false;
+            return;
+        }
         if (m_Device.isValid && m_Device.TryGetFeatureValue(CommonUsages.grip, out float grip)) down = grip > 0.6f;
         if (down && !m_WasDown) TryGrab();
         if (!down && m_WasDown) Release();
@@ -122,7 +135,7 @@ public class HandGrabber : MonoBehaviour
 
         if (!m_Held)
         {
-            Punch();
+            if (!arm) Punch();                          // a weapon hand hits with its weapon instead
             return;
         }
         if (m_Static)
@@ -222,6 +235,8 @@ public class HandGrabber : MonoBehaviour
         if (m_Pull != null) m_Pull.AddHolder(this);
         m_Weapon = best.GetComponent<GoreWeapon>();
         if (m_Weapon) m_Weapon.wielder = this;
+        m_Tool = best.GetComponent<MiningTool>();
+        if (m_Tool) m_Tool.wielder = this;
         m_LocalPoint = best.transform.InverseTransformPoint(bestPoint);
         m_HandLocal = best.transform.InverseTransformPoint(transform.position);
         m_PartAttached = m_HeldPart && m_HeldPart.Attached;
@@ -287,6 +302,8 @@ public class HandGrabber : MonoBehaviour
         if (m_Pull != null && (m_Pull as Object)) m_Pull.RemoveHolder(this);
         m_Pull = null;
         if (m_Weapon && m_Weapon.wielder == this) m_Weapon.wielder = null;
+        if (m_Tool && m_Tool.wielder == this) m_Tool.wielder = null;
+        m_Tool = null;
         m_Joint = null;
         m_Held = null;
         m_HeldPart = null;

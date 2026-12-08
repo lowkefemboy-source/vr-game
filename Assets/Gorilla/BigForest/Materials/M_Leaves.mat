@@ -30,6 +30,8 @@ Material:
     m_Ints: []
     m_Floats:
     - _Cutoff: 0.45
+    - _SunWrap: 0.45
+    - _Transl: 1.1
     - _Wind: 0.11
     m_Colors:
     - _Color: {r: 1, g: 1, b: 1, a: 1}

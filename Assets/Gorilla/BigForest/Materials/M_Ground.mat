@@ -42,7 +42,7 @@ Material:
     m_Ints: []
     m_Floats: []
     m_Colors:
-    - _Color: {r: 1, g: 1, b: 1, a: 1}
+    - _Color: {r: 1.1, g: 1.12, b: 1.04, a: 1}
     - _Tiles: {r: 4, g: 3, b: 5, a: 3}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

@@ -17,6 +17,15 @@ public class GorillaNPC : MonoBehaviour
     public Material strandMaterial;
     public Material chunkMaterial;
     public Material boneMaterial;
+    [Header("Torn in half")]
+    [Tooltip("The cut faces: Gorilla/Meat with the body cross-section (Ape_Wound_Torso).")]
+    public Material cutFaceMaterial;
+    [Tooltip("The cross-section's relief (a readable texture): the cut faces bulge where organs and bones are.")]
+    public Texture2D cutFaceRelief;
+    [Tooltip("Heart, lung, liver, stomach, kidney (the GoreMeshes.Organ order).")]
+    public Material[] organMaterials;
+    [Tooltip("Strings of tissue: muscle, fat, membrane, vessel.")]
+    public Material[] fiberMaterials;
     [Tooltip("Surfaces blood can land on and leave splats.")]
     public LayerMask bloodHitLayers = ~0;
     public int maxSplats = 90;
@@ -692,14 +701,26 @@ public class GorillaNPC : MonoBehaviour
             right = pulled.normalized;                                    // it tears where you pulled it apart
             fwd = Vector3.Cross(right, Vector3.up).normalized;
         }
+        // the body's own axes, for laying the cross-section on the cut (spine at the back, face at the front)
+        var frame = new CutFrame { up = spot.transform.up, front = spot.transform.forward, neck = spot.transform.position + spot.transform.up * 0.3f };
+        if (m_Parts != null)
+            foreach (var p in m_Parts)
+            {
+                if (!p || p.kind != GorePart.Kind.Head || p.stumpPoints == null) continue;
+                Vector3 sum = Vector3.zero;
+                int n = 0;
+                foreach (var s in p.stumpPoints) if (s) { sum += s.position; n++; }
+                if (n > 0) frame.neck = sum / n;
+            }
         var baked = new Mesh { indexFormat = IndexFormat.UInt32 };
         smr.BakeMesh(baked, true);
         var toWorld = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
         var halves = new Rigidbody[2];
         var centers = new Vector3[2];
         var rims = new List<Vector3>[2];
+        var spines = new Vector3[2];
         for (int side = 0; side < 2; side++)
-            halves[side] = HalfMesh(baked, toWorld, smr.sharedMaterials, c, side == 0 ? right : -right, fwd, out centers[side], out rims[side]);
+            halves[side] = HalfMesh(baked, toWorld, smr.sharedMaterials, c, side == 0 ? right : -right, frame, out centers[side], out rims[side], out spines[side]);
         Destroy(baked);
         if (halves[0]) { halves[0].transform.position += sA; halves[0].position = halves[0].transform.position; }   // where the stretched sides were
         if (halves[1]) { halves[1].transform.position += sB; halves[1].position = halves[1].transform.position; }
@@ -721,55 +742,102 @@ public class GorillaNPC : MonoBehaviour
         Dead = true;
         if (!halves[0] || !halves[1]) return halves;
 
-        // the cheese pull: strands and sheets of tissue between the two cut faces
+        // the cheese pull: strings of muscle, fat, membrane and vessels stretched between the two raw faces,
+        // each rooted in the meat on both sides, thinning as they stretch and letting go one by one
         var organMat = spot.eyeMaterial ? spot.eyeMaterial : chunkMaterial;
+        var fibers = fiberMaterials != null && fiberMaterials.Length >= 4 ? fiberMaterials : null;
         var rim = rims[0].Count > 2 ? rims[0] : null;
-        for (int k = 0; k < 40; k++)
+        float neckUp = Vector3.Dot(frame.neck - c, Vector3.up);
+        Vector3? lastRoot = null;
+        for (int k = 0; k < 28; k++)
         {
-            Vector3 p = rim != null ? centers[0] + (rim[Random.Range(0, rim.Count)] - centers[0]) * Mathf.Sqrt(Random.value) * 0.85f
-                                    : c + Vector3.up * Random.Range(-0.2f, 0.2f) + fwd * Random.Range(-0.1f, 0.1f);
+            int type = k < 12 ? 0 : k < 18 ? 1 : k < 23 ? 2 : 3;          // muscle, fat, membrane, vessel
+            Vector3 p = c;
+            if (k % 3 != 0 && lastRoot.HasValue)                          // most come in little bundles torn from one spot
+                p = lastRoot.Value + (Vector3.up * Random.Range(-1f, 1f) + fwd * Random.Range(-1f, 1f)) * 0.018f;
+            else
+            for (int tries = 0; tries < 8; tries++)                      // rooted in the body, not the split head
+            {
+                p = rim != null ? centers[0] + (rim[Random.Range(0, rim.Count)] - centers[0]) * Mathf.Sqrt(Random.value) * 0.9f
+                                : c + Vector3.up * Random.Range(-0.2f, 0.2f) + fwd * Random.Range(-0.1f, 0.1f);
+                if (Vector3.Dot(p - c, Vector3.up) < neckUp - 0.02f) break;
+            }
             p -= right * Vector3.Dot(p - c, right);                       // on the cut plane
+            float over = Vector3.Dot(p - c, Vector3.up) - (neckUp - 0.03f);
+            if (over > 0f) p -= Vector3.up * over;                        // never across the split head
+            lastRoot = p;
+            Vector3 drift = (Vector3.up * Random.Range(-1f, 1f) + fwd * Random.Range(-1f, 1f)) * Random.Range(0.01f, 0.06f);
             var a = new GameObject("strand end").transform;
             a.SetParent(halves[0].transform, true);
-            a.position = p + right * 0.012f + sA;
+            a.position = p + right * 0.008f + sA;
             var b = new GameObject("strand end").transform;
             b.SetParent(halves[1].transform, true);
-            b.position = p - right * 0.012f + sB;
-            bool sheet = k % 5 == 0;
-            float thick = sheet ? Random.Range(0.035f, 0.075f) : Random.Range(0.004f, 0.022f);
-            float snap = Mathf.Lerp(0.22f, 1.8f, Mathf.Pow(Random.value, 0.75f));
-            var mat = k % 3 == 0 ? organMat : (k % 7 == 0 ? chunkMaterial : strandMaterial);
-            GoreStrand.Create(this, a, b, thick, snap, mat);
+            b.position = p + drift - right * 0.008f + sB;
+            float thick, snap, flat = 1f;
+            Material mat;
+            switch (type)
+            {
+                case 0:
+                    thick = Random.Range(0.006f, 0.018f);
+                    snap = Mathf.Lerp(0.1f, 0.75f, Mathf.Pow(Random.value, 1.3f));
+                    mat = fibers != null ? fibers[0] : chunkMaterial;
+                    break;
+                case 1:
+                    thick = Random.Range(0.005f, 0.012f);
+                    snap = Random.Range(0.07f, 0.35f);
+                    mat = fibers != null ? fibers[1] : organMat;
+                    break;
+                case 2:
+                    thick = Random.Range(0.035f, 0.07f);
+                    snap = Random.Range(0.12f, 0.45f);
+                    flat = 0.18f;
+                    mat = fibers != null ? fibers[2] : organMat;
+                    break;
+                default:
+                    thick = Random.Range(0.006f, 0.011f);
+                    snap = Random.Range(0.35f, 1.1f);
+                    mat = fibers != null ? fibers[3] : strandMaterial;
+                    break;
+            }
+            GoreStrand.Create(this, a, b, thick, snap, mat, flat);
         }
-        // organs spilling out, each still hanging on by something
+        // organs spilling out, each still hanging on by a vessel (the meat chunks fly first, and nothing that
+        // starts inside something else gets shoved out of it: that used to blast the organs metres away)
+        Chunks(MeatLayer, cm, Vector3.up, 16);
         var colliders = new List<Collider>(GetComponentsInChildren<Collider>(true)) { halves[0].GetComponent<Collider>(), halves[1].GetComponent<Collider>() };
-        var organs = new (Vector3 size, Material mat, PrimitiveType shape)[]
+        foreach (var ch in m_Chunks)
+            if (ch) colliders.AddRange(ch.GetComponents<Collider>());
+        var organs = new (GoreMeshes.Organ kind, float mass)[]
         {
-            (new Vector3(0.085f, 0.105f, 0.075f), strandMaterial, PrimitiveType.Sphere),     // heart
-            (new Vector3(0.14f, 0.21f, 0.07f), organMat, PrimitiveType.Sphere),               // lungs
-            (new Vector3(0.13f, 0.2f, 0.065f), organMat, PrimitiveType.Sphere),
-            (new Vector3(0.19f, 0.065f, 0.12f), chunkMaterial, PrimitiveType.Sphere),          // liver
-            (new Vector3(0.09f, 0.07f, 0.09f), organMat, PrimitiveType.Capsule),               // stomach
+            (GoreMeshes.Organ.Heart, 0.35f), (GoreMeshes.Organ.Lung, 0.45f), (GoreMeshes.Organ.Lung, 0.45f),
+            (GoreMeshes.Organ.Liver, 0.6f), (GoreMeshes.Organ.Stomach, 0.3f), (GoreMeshes.Organ.Kidney, 0.15f), (GoreMeshes.Organ.Kidney, 0.15f),
         };
-        foreach (var (size, mat, shape) in organs)
+        var vessel = fibers != null ? fibers[3] : strandMaterial;
+        foreach (var (kind, mass) in organs)
         {
-            var o = GameObject.CreatePrimitive(shape);
-            o.name = "Organ";
-            o.layer = MeatLayer;
+            var o = new GameObject("Organ " + kind) { layer = MeatLayer };
             o.transform.position = cm + Vector3.up * Random.Range(-0.12f, 0.18f) + fwd * Random.Range(-0.02f, 0.08f);
             o.transform.rotation = Random.rotation;
-            o.transform.localScale = size;
-            o.GetComponent<Renderer>().sharedMaterial = mat;
+            var mesh = GoreMeshes.Get(kind);
+            o.AddComponent<MeshFilter>().sharedMesh = mesh;
+            int mi = (int)kind;
+            o.AddComponent<MeshRenderer>().sharedMaterial = organMaterials != null && mi < organMaterials.Length && organMaterials[mi] ? organMaterials[mi] : organMat;
+            var mc = o.AddComponent<MeshCollider>();
+            mc.sharedMesh = mesh;
+            mc.convex = true;
             var rb = o.AddComponent<Rigidbody>();
-            rb.mass = 0.4f;
+            rb.mass = mass;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            rb.maxDepenetrationVelocity = 0.8f;
+            rb.linearVelocity = (Random.insideUnitSphere * 0.4f + fwd * 0.3f);
             o.AddComponent<GoreImpact>().Setup(this, GoreSound.Splat, 0.6f, 1.2f, 0.6f);
-            GoreStrand.Create(this, halves[Random.Range(0, 2)].transform, o.transform, 0.012f, Random.Range(0.55f, 1.2f), strandMaterial);
-            colliders.Add(o.GetComponent<Collider>());
+            GoreStrand.Create(this, halves[Random.Range(0, 2)].transform, o.transform, 0.009f, Random.Range(0.55f, 1.2f), vessel);
+            colliders.Add(mc);
             Destroy(o, 150f);
         }
-        GutChain(halves[0], halves[1], c + sA, c + sB, colliders, organMat);
-        Spine(halves[0], centers[0] + sA - fwd * 0.06f + Vector3.up * 0.12f, colliders);
+        GutChain(halves[0], halves[1], c + sA, c + sB, colliders, organMaterials != null && organMaterials.Length > 5 && organMaterials[5] ? organMaterials[5] : organMat);
+        Spine(halves[0], spines[0] + sA, colliders);
         foreach (var a in colliders)
             foreach (var b in colliders)
                 if (a && b && a != b) Physics.IgnoreCollision(a, b, true);
@@ -787,7 +855,6 @@ public class GorillaNPC : MonoBehaviour
         Mist(cm, Vector3.up);
         Mist(cm, right);
         Mist(cm, -right);
-        Chunks(MeatLayer, cm, Vector3.up, 16);
         Bleed(halves[0].transform, centers[0] + sA, -right + Vector3.down * 0.25f, 7f, true);
         Bleed(halves[1].transform, centers[1] + sB, right + Vector3.down * 0.25f, 7f, true, 0.25f);
         Bleed(halves[0].transform, centers[0] + sA, Vector3.down, 8f, false, 0.4f);
@@ -803,22 +870,33 @@ public class GorillaNPC : MonoBehaviour
         return halves;
     }
 
+    struct CutFrame
+    {
+        public Vector3 up, front, neck;
+    }
+
     /// <summary>
-    /// The part of the baked body on one side of the cut, as its own physics object, with a raw meat face filling
-    /// the cut (shaped from the body's outline at the cut), a spine stump and rib ends.
+    /// The part of the baked body on one side of the cut, as its own physics object, with a raw face filling the
+    /// cut: the body's outline at the cut, filled with the cross-section (spine at the back, organs, ribs and
+    /// breastbone at the front, skull and brain in the head), lumpy where organs and bones are, with the cut skin
+    /// and a layer of fat round its edge, and broken ribs poking out.
     /// </summary>
-    Rigidbody HalfMesh(Mesh m, Matrix4x4 toWorld, Material[] mats, Vector3 c, Vector3 keep, Vector3 fwd, out Vector3 capCenter, out List<Vector3> rim)
+    Rigidbody HalfMesh(Mesh m, Matrix4x4 toWorld, Material[] mats, Vector3 c, Vector3 keep, CutFrame frame, out Vector3 capCenter, out List<Vector3> rim, out Vector3 spineAt)
     {
         capCenter = c;
+        spineAt = c;
         rim = new List<Vector3>();
         var verts = m.vertices;
         var norms = m.normals;
+        var tans = m.tangents;
         var uvs = m.uv;
         var map = new Dictionary<int, int>();
         var v = new List<Vector3>();
         var nn = new List<Vector3>();
+        var tt = new List<Vector4>();
         var uu = new List<Vector2>();
-        var subs = new List<int>[m.subMeshCount + 2];
+        var cc = new List<Color>();
+        var subs = new List<int>[m.subMeshCount + 1];
         for (int s = 0; s < m.subMeshCount; s++)
         {
             subs[s] = new List<int>();
@@ -836,7 +914,11 @@ public class GorillaNPC : MonoBehaviour
                         map[vi] = ni;
                         v.Add(toWorld.MultiplyPoint3x4(verts[vi]));
                         nn.Add(norms.Length > vi ? toWorld.MultiplyVector(norms[vi]) : Vector3.up);
+                        Vector4 t4 = tans.Length > vi ? tans[vi] : new Vector4(1f, 0f, 0f, 1f);
+                        Vector3 t3 = toWorld.MultiplyVector(t4);
+                        tt.Add(new Vector4(t3.x, t3.y, t3.z, t4.w));
                         uu.Add(uvs.Length > vi ? uvs[vi] : Vector2.zero);
+                        cc.Add(Color.white);
                     }
                     subs[s].Add(ni);
                 }
@@ -844,66 +926,167 @@ public class GorillaNPC : MonoBehaviour
         }
         if (v.Count < 4) return null;
 
-        // the cut face: find the body's outline where it was cut (in up / forward coordinates on the cut plane)
-        const int Bins = 28;
+        // axes on the cut plane: up the body, and toward its front
+        Vector3 n = -keep;                                                   // the face looks toward the other half
+        Vector3 pu = Vector3.ProjectOnPlane(frame.up, keep);
+        if (pu.sqrMagnitude < 0.01f) pu = Vector3.ProjectOnPlane(Vector3.up, keep);
+        pu.Normalize();
+        Vector3 pf = Vector3.ProjectOnPlane(Vector3.ProjectOnPlane(frame.front, keep), pu);
+        if (pf.sqrMagnitude < 0.04f) pf = Vector3.Cross(keep, pu);
+        pf.Normalize();
+
+        // the body's outline where it was cut
+        const int Bins = 48;
         var rad = new float[Bins];
         Vector2 sum = Vector2.zero;
         var near = new List<Vector2>();
         foreach (var p in v)
         {
             if (Vector3.Dot(p - c, keep) > 0.07f) continue;
-            var q = new Vector2(Vector3.Dot(p - c, Vector3.up), Vector3.Dot(p - c, fwd));
+            var q = new Vector2(Vector3.Dot(p - c, pu), Vector3.Dot(p - c, pf));
             near.Add(q);
             sum += q;
         }
-        int faceSub = m.subMeshCount, rimSub = m.subMeshCount + 1;
+        int faceSub = m.subMeshCount;
         subs[faceSub] = new List<int>();
-        subs[rimSub] = new List<int>();
-        if (near.Count >= 6)
+        bool faceOk = near.Count >= 6;
+        var outline = new Vector2[Bins];
+        float yMin = 0f, yMax = 0f, neckH = 0f;
+        bool head = false;
+        Vector2 mid2 = Vector2.zero;
+
+        // where a point of the cut sits in the cross-section picture (u back -> front at its height, v up the body)
+        void Width(float y, out float lo, out float hi)
         {
-            Vector2 mid = sum / near.Count;
+            lo = float.MaxValue;
+            hi = float.MinValue;
+            for (int i = 0; i < Bins; i++)
+            {
+                Vector2 a0 = outline[i], a1 = outline[(i + 1) % Bins];
+                if ((y < a0.x) == (y < a1.x)) continue;
+                float x = Mathf.Lerp(a0.y, a1.y, (y - a0.x) / (a1.x - a0.x));
+                lo = Mathf.Min(lo, x);
+                hi = Mathf.Max(hi, x);
+            }
+            if (lo > hi) { lo = mid2.y - 0.01f; hi = mid2.y + 0.01f; }
+        }
+        Vector2 SectionUV(Vector2 q)
+        {
+            float vv = head ? (q.x < neckH ? 0.7f * Mathf.InverseLerp(yMin, neckH, q.x) : 0.7f + 0.3f * Mathf.InverseLerp(neckH, yMax, q.x))
+                            : 0.72f * Mathf.InverseLerp(yMin, Mathf.Max(neckH, yMin + 0.05f), q.x);
+            Width(q.x, out float lo, out float hi);
+            return new Vector2(Mathf.Clamp01(Mathf.InverseLerp(lo, hi, q.y)), Mathf.Clamp01(vv));
+        }
+        Vector3 PointAt(float su, float sv)
+        {
+            float y = head && sv > 0.7f ? Mathf.Lerp(neckH, yMax, (sv - 0.7f) / 0.3f)
+                                        : Mathf.Lerp(yMin, head ? neckH : Mathf.Max(neckH, yMin + 0.05f), sv / (head ? 0.7f : 0.72f));
+            Width(y, out float lo, out float hi);
+            return c + pu * y + pf * Mathf.Lerp(lo, hi, su) + keep * 0.003f;
+        }
+
+        if (faceOk)
+        {
+            mid2 = sum / near.Count;
             foreach (var q in near)
             {
-                Vector2 r = q - mid;
+                Vector2 r = q - mid2;
                 int bin = Mathf.Clamp((int)(((Mathf.Atan2(r.y, r.x) / (2f * Mathf.PI)) + 1f) % 1f * Bins), 0, Bins - 1);
                 rad[bin] = Mathf.Max(rad[bin], r.magnitude);
             }
-            for (int pass = 0; pass < 3; pass++)
+            for (int pass = 0; pass < 4; pass++)
                 for (int i = 0; i < Bins; i++)
                     if (rad[i] <= 0f) rad[i] = Mathf.Max(rad[(i + Bins - 1) % Bins], rad[(i + 1) % Bins]) * 0.95f;
-            capCenter = c + Vector3.up * mid.x + fwd * mid.y + keep * 0.004f;
-            int centre = v.Count;
-            v.Add(capCenter + keep * 0.012f);
-            nn.Add(-keep);
-            uu.Add(new Vector2(0.5f, 0.5f));
+            float seed = Random.value * 50f;
+            var sm = new float[Bins];
+            for (int i = 0; i < Bins; i++)                                    // soften spikes, stay a little ragged
+                sm[i] = 0.25f * rad[(i + Bins - 1) % Bins] + 0.5f * rad[i] + 0.25f * rad[(i + 1) % Bins];
+            for (int i = 0; i < Bins; i++)
+                rad[i] = Mathf.Max(sm[i], rad[i] * 0.93f) * (0.985f + 0.03f * Mathf.PerlinNoise(seed + i * 0.7f, 1.3f));
+            yMin = float.MaxValue;
+            yMax = float.MinValue;
             for (int i = 0; i < Bins; i++)
             {
                 float a = (i + 0.5f) / Bins * 2f * Mathf.PI;
-                Vector3 dir = Vector3.up * Mathf.Cos(a) + fwd * Mathf.Sin(a);
-                Vector3 outer = capCenter + dir * rad[i] * 0.97f;
-                Vector3 inner = capCenter + dir * rad[i] * 0.55f + keep * Random.Range(-0.012f, 0.01f);   // lumpy meat
-                rim.Add(outer);
-                v.Add(inner);
-                nn.Add(-keep);
-                uu.Add(new Vector2(0.5f + 0.25f * Mathf.Cos(a), 0.5f + 0.25f * Mathf.Sin(a)));
-                v.Add(outer);
-                nn.Add(-keep);
-                uu.Add(new Vector2(0.5f + 0.5f * Mathf.Cos(a), 0.5f + 0.5f * Mathf.Sin(a)));
+                outline[i] = mid2 + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * rad[i];
+                yMin = Mathf.Min(yMin, outline[i].x);
+                yMax = Mathf.Max(yMax, outline[i].x);
             }
-            void Tri(List<int> list, int i0, int i1, int i2)
+            neckH = Vector3.Dot(frame.neck - c, pu);
+            head = yMax - neckH > 0.12f;
+            capCenter = c + pu * mid2.x + pf * mid2.y + keep * 0.004f;
+            spineAt = PointAt(0.235f, 0.6f) - keep * 0.01f;
+            float bw = Vector3.Dot(Vector3.Cross(n, pf), pu) >= 0f ? 1f : -1f;
+            var faceTan = new Vector4(pf.x, pf.y, pf.z, bw);
+
+            // rings from the skin edge inward: a few at fixed depths (skin, fat, the meat under it), then on to the middle
+            float[] inset = { 0f, 0.0035f, 0.009f, 0.016f, 0.026f };
+            float[] frac = { 0.84f, 0.67f, 0.5f, 0.34f, 0.19f, 0.07f };
+            int rings = inset.Length + frac.Length;
+            int first = v.Count;
+            var flatPos = new List<Vector3>();
+            void FaceVert(Vector2 q, float edge)
             {
-                Vector3 n = Vector3.Cross(v[i1] - v[i0], v[i2] - v[i0]);
-                if (Vector3.Dot(n, -keep) >= 0f) { list.Add(i0); list.Add(i1); list.Add(i2); }
-                else { list.Add(i0); list.Add(i2); list.Add(i1); }
+                Vector2 st = SectionUV(q);
+                float relief = cutFaceRelief && cutFaceRelief.isReadable ? cutFaceRelief.GetPixelBilinear(st.x, st.y).r : 0.5f;
+                float fade = Mathf.SmoothStep(0f, 1f, edge / 0.03f);
+                float lump = (Mathf.PerlinNoise(seed + st.x * 7f, st.y * 7f) - 0.5f) * 0.012f
+                           + (Mathf.PerlinNoise(seed * 2f + st.x * 2.5f, 3f + st.y * 2.5f) - 0.5f) * 0.02f;   // torn, not cut: never flat
+                float h = ((relief - 0.5f) * 0.05f + lump) * fade - (1f - fade) * 0.002f;
+                Vector3 flatP = c + pu * q.x + pf * q.y + keep * 0.003f;
+                flatPos.Add(flatP);
+                v.Add(flatP + n * h);
+                nn.Add(n);
+                tt.Add(faceTan);
+                uu.Add(st);
+                float rimT = Mathf.Clamp01(1f - edge / 0.026f);
+                float deep = Mathf.Clamp01((0.47f - relief) * 5f) * fade;
+                cc.Add(new Color(1f - rimT, 1f - deep * 0.85f, 1f, 1f));
             }
+            for (int k = 0; k < rings; k++)
+            {
+                for (int i = 0; i < Bins; i++)
+                {
+                    float a = (i + 0.5f) / Bins * 2f * Mathf.PI;
+                    var dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                    float R = rad[i];
+                    float last = Mathf.Max(R - inset[inset.Length - 1], R * 0.55f);
+                    float r = k < inset.Length ? Mathf.Max(R - inset[k], R * 0.55f) : last * frac[k - inset.Length];
+                    FaceVert(mid2 + dir * r, R - r);
+                    if (k == 0) rim.Add(c + pu * (mid2.x + dir.x * r) + pf * (mid2.y + dir.y * r));
+                }
+            }
+            FaceVert(mid2, 1f);
+            int centre = v.Count - 1;
+            var faceTris = subs[faceSub];
+            void Tri(int i0, int i1, int i2)
+            {
+                Vector3 g = Vector3.Cross(flatPos[i1 - first] - flatPos[i0 - first], flatPos[i2 - first] - flatPos[i0 - first]);
+                if (Vector3.Dot(g, n) >= 0f) { faceTris.Add(i0); faceTris.Add(i1); faceTris.Add(i2); }
+                else { faceTris.Add(i0); faceTris.Add(i2); faceTris.Add(i1); }
+            }
+            for (int k = 0; k < rings - 1; k++)
+                for (int i = 0; i < Bins; i++)
+                {
+                    int a0 = first + k * Bins + i, a1 = first + k * Bins + (i + 1) % Bins;
+                    int b0 = a0 + Bins, b1 = a1 + Bins;
+                    Tri(a0, a1, b0);
+                    Tri(a1, b1, b0);
+                }
             for (int i = 0; i < Bins; i++)
+                Tri(first + (rings - 1) * Bins + i, first + (rings - 1) * Bins + (i + 1) % Bins, centre);
+            // smooth normals over the lumpy face
+            var acc = new Vector3[v.Count - first];
+            for (int i = 0; i < faceTris.Count; i += 3)
             {
-                int in0 = centre + 1 + i * 2, out0 = in0 + 1;
-                int in1 = centre + 1 + ((i + 1) % Bins) * 2, out1 = in1 + 1;
-                Tri(subs[faceSub], centre, in0, in1);
-                Tri(subs[rimSub], in0, out0, out1);
-                Tri(subs[rimSub], in0, out1, in1);
+                int i0 = faceTris[i], i1 = faceTris[i + 1], i2 = faceTris[i + 2];
+                Vector3 g = Vector3.Cross(v[i1] - v[i0], v[i2] - v[i0]);
+                acc[i0 - first] += g;
+                acc[i1 - first] += g;
+                acc[i2 - first] += g;
             }
+            for (int i = 0; i < acc.Length; i++)
+                nn[first + i] = acc[i].sqrMagnitude > 1e-12f && Vector3.Dot(acc[i], n) > 0f ? acc[i].normalized : n;
         }
 
         Vector3 pivot = Vector3.zero;
@@ -913,14 +1096,15 @@ public class GorillaNPC : MonoBehaviour
         var mesh = new Mesh { indexFormat = IndexFormat.UInt32 };
         mesh.SetVertices(v);
         mesh.SetNormals(nn);
+        mesh.SetTangents(tt);
         mesh.SetUVs(0, uu);
+        mesh.SetColors(cc);
         mesh.subMeshCount = subs.Length;
         for (int s = 0; s < subs.Length; s++) mesh.SetTriangles(subs[s], s);
         mesh.RecalculateBounds();
         var allMats = new Material[subs.Length];
         for (int i = 0; i < mats.Length && i < allMats.Length; i++) allMats[i] = mats[i];
-        allMats[faceSub] = chunkMaterial;
-        allMats[rimSub] = strandMaterial;
+        allMats[faceSub] = cutFaceMaterial ? cutFaceMaterial : chunkMaterial;
         var go = new GameObject("Torn Half") { layer = MeatLayer };
         go.transform.position = pivot;
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -934,25 +1118,24 @@ public class GorillaNPC : MonoBehaviour
         rb.interpolation = RigidbodyInterpolation.Interpolate;
         go.AddComponent<GoreImpact>().Setup(this, GoreSound.Thud, 1f, 1.1f, 1f);
 
-        // a spine stump at the back of the cut and broken rib ends around the front
-        if (rim.Count > 0)
+        // broken ribs poking out of the chest wall at the front, and beside the spine at the back
+        if (faceOk)
         {
             var bone = boneMaterial ? boneMaterial : chunkMaterial;
-            void Bit(PrimitiveType type, Vector3 at, Vector3 scale, Quaternion rot)
+            var ribMesh = GoreMeshes.Rib();
+            for (int k = 0; k < 5; k++)
             {
-                var b = GameObject.CreatePrimitive(type);
-                Destroy(b.GetComponent<Collider>());
+                bool front = k < 3;
+                float su = front ? Random.Range(0.83f, 0.91f) : Random.Range(0.3f, 0.34f);
+                float sv = Random.Range(0.44f, 0.63f);
+                Vector3 at = PointAt(su, sv);
+                Vector3 dir = (n + pf * Random.Range(-0.35f, 0.15f) + pu * Random.Range(-0.4f, 0.1f)).normalized;
+                var b = new GameObject("Broken Rib");
                 b.transform.SetParent(go.transform, true);
-                b.transform.SetPositionAndRotation(at, rot);
-                b.transform.localScale = scale;
-                b.GetComponent<Renderer>().sharedMaterial = bone;
-            }
-            Quaternion face = Quaternion.FromToRotation(Vector3.up, -keep);
-            Bit(PrimitiveType.Cylinder, capCenter - fwd * 0.07f + Vector3.up * 0.06f - keep * 0.005f, new Vector3(0.05f, 0.012f, 0.05f), face);
-            for (int k = 0; k < 6; k++)
-            {
-                Vector3 at = capCenter + Vector3.up * (0.16f - k * 0.045f) + fwd * 0.05f - keep * 0.01f;
-                Bit(PrimitiveType.Capsule, at, new Vector3(0.012f, 0.02f, 0.012f), face * Quaternion.Euler(Random.Range(-25f, 25f), 0f, Random.Range(-25f, 25f)));
+                b.transform.SetPositionAndRotation(at - dir * 0.01f, Quaternion.FromToRotation(Vector3.up, dir) * Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
+                b.transform.localScale = new Vector3(0.008f, Random.Range(0.018f, 0.036f), 0.008f);
+                b.AddComponent<MeshFilter>().sharedMesh = ribMesh;
+                b.AddComponent<MeshRenderer>().sharedMaterial = bone;
             }
         }
         Destroy(go, 180f);
@@ -1377,45 +1560,35 @@ public class GorillaNPC : MonoBehaviour
         root.SetPositionAndRotation(part.transform.position, Quaternion.LookRotation(down, Vector3.Cross(side, down)));
         Vector3 p = Vector3.zero;
         Quaternion q = Quaternion.identity;
-        var pts = new Vector3[11];
+        var mesh = VertebraMesh();                                   // the same real vertebrae as the torn-in-half spine
+        var cordPts = new Transform[11];
         for (int i = 0; i < 10; i++)
         {
             var v = new GameObject("Vertebra").transform;
             v.SetParent(root, false);
             v.localPosition = p;
-            v.localRotation = q * Quaternion.Euler(Random.Range(-6f, 6f), Random.Range(-6f, 6f), 0f);
-            v.localScale = Vector3.one * (1f + i * 0.05f);
-            Bone(PrimitiveType.Cylinder, v, Vector3.zero, new Vector3(0.036f, 0.011f, 0.036f), Quaternion.Euler(90f, 0f, 0f));
-            Bone(PrimitiveType.Cube, v, new Vector3(0f, 0.026f, -0.004f), new Vector3(0.01f, 0.03f, 0.014f), Quaternion.Euler(-20f, 0f, 0f));
-            Bone(PrimitiveType.Cube, v, new Vector3(0f, 0.01f, 0f), new Vector3(0.06f, 0.008f, 0.01f), Quaternion.identity);
-            pts[i] = p + q * new Vector3(0f, 0.012f, 0f);
-            p += q * Vector3.forward * 0.038f * (1f + i * 0.04f);
+            v.localRotation = q * Quaternion.Euler(90f, 0f, 0f) * Quaternion.Euler(Random.Range(-6f, 6f), 0f, Random.Range(-6f, 6f));
+            v.localScale = Vector3.one * (0.95f + i * 0.04f);
+            v.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = v.gameObject.AddComponent<MeshRenderer>();
+            r.sharedMaterial = boneMaterial;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            var cp = new GameObject("cord").transform;
+            cp.SetParent(v, false);
+            cp.localPosition = new Vector3(0f, 0f, -0.024f);
+            cordPts[i] = cp;
+            p += q * Vector3.forward * 0.036f * (1f + i * 0.04f);
             q *= Quaternion.Euler(6f, 0f, 0f);
         }
-        pts[10] = p + q * Vector3.forward * 0.05f;
-        var cord = root.gameObject.AddComponent<LineRenderer>();
-        cord.useWorldSpace = false;
-        cord.positionCount = pts.Length;
-        cord.SetPositions(pts);
-        cord.widthMultiplier = 0.016f;
-        cord.sharedMaterial = strandMaterial;
-        cord.shadowCastingMode = ShadowCastingMode.Off;
-        Bleed(root, root.TransformPoint(pts[10]), down, 4f, false);
+        var tip = new GameObject("cord end").transform;
+        tip.SetParent(root, false);
+        tip.localPosition = p + q * Vector3.forward * 0.05f;
+        cordPts[10] = tip;
+        GutTube.Create(cordPts, 0.0085f, strandMaterial, 0.08f, 0f);
+        Bleed(root, tip.position, down, 4f, false);
         PlayAt(GoreSound.Tear, part.transform.position, 0.9f, 0.85f, 0.1f);
     }
 
-    void Bone(PrimitiveType type, Transform parent, Vector3 pos, Vector3 scale, Quaternion rot)
-    {
-        var go = GameObject.CreatePrimitive(type);
-        DestroyImmediate(go.GetComponent<Collider>());
-        go.transform.SetParent(parent, false);
-        go.transform.localPosition = pos;
-        go.transform.localRotation = rot;
-        go.transform.localScale = scale;
-        var r = go.GetComponent<Renderer>();
-        r.sharedMaterial = boneMaterial;
-        r.shadowCastingMode = ShadowCastingMode.Off;
-    }
 
     // ------------------------------------------------------------------ body
     // Small twitches as it collapses (gentle: big kicks made the body fly around).

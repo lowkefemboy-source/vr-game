@@ -16,8 +16,8 @@ public static class GorillaSetup
     const string MatDir = Root + "/Materials/";
     const int IgnoreRaycast = 2;
     const float ModelScale = 0.66f;      // gorilla size (1 = 1.25 m tall)
-    static int s_FirstPersonLayer, s_MirrorLayer, s_GrabLayer;
-    static GameObject s_NpcPrefab, s_Axe, s_Computer, s_NetPlayer, s_GameState;
+    static int s_FirstPersonLayer, s_MirrorLayer, s_GrabLayer, s_OreLayer;
+    static GameObject s_NpcPrefab, s_Axe, s_Computer, s_NetPlayer, s_GameState, s_CaveNet;
     const float NpcScale = 0.8f;
 
     [MenuItem("Tools/Gorilla/Rebuild Gorilla Player and Test Scene")]
@@ -27,11 +27,14 @@ public static class GorillaSetup
         s_FirstPersonLayer = EnsureLayer("FirstPersonBody");
         s_MirrorLayer = EnsureLayer("MirrorBody");
         s_GrabLayer = EnsureLayer("Grabbable");
+        s_OreLayer = EnsureLayer("Ore");
         ConfigureTextures();
+        EnsureTextMaterial();
         var mats = CreateBodyMaterials();
         ConfigureModel(Root + "/Model/Ape_PlayerModel.fbx", mats);
         ConfigureModel(Root + "/Model/Ape_PlayerModel_Quest.fbx", mats);
         ConfigureMonster(Root + "/Model/Monster_PlayerModel.fbx", CreateMonsterMaterials());
+        MonsterSetup.Import();                                             // RIPSAW, QUAKE, BORER, STALKER
         s_NpcPrefab = BuildNPC(mats);
         var prefab = BuildPlayer(Root + "/Model/Ape_PlayerModel.fbx", Root + "/GorillaPlayer.prefab");
         BuildPlayer(Root + "/Model/Ape_PlayerModel_Quest.fbx", Root + "/GorillaPlayer_Quest.prefab");
@@ -39,11 +42,42 @@ public static class GorillaSetup
         s_Computer = BuildComputer();
         s_NetPlayer = BuildNetPlayer();
         s_GameState = BuildGameState();
+        s_CaveNet = BuildCaveNet();
         BuildForestScene(prefab, Root + "/GorillaForest.unity");
         BuildBigForestScene(prefab, Root + "/GorillaBigForest.unity");
         BuildTestScene(prefab, Root + "/GorillaTest.unity");
         AssetDatabase.SaveAssets();
         Debug.Log("[GorillaSetup] Done: " + Root + "/GorillaTest.unity");
+    }
+
+    /// <summary>The material world text uses at runtime (DepthText), kept in Resources so it ships with the game.</summary>
+    static void EnsureTextMaterial()
+    {
+        const string path = Root + "/Resources/Text3D.mat";
+        var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        var shader = Shader.Find("Gorilla/Text3D");
+        if (!shader) { Debug.LogWarning("[GorillaSetup] Gorilla/Text3D shader missing"); return; }
+        if (!m)
+        {
+            m = new Material(shader);
+            AssetDatabase.CreateAsset(m, path);
+        }
+        m.shader = shader;
+        EditorUtility.SetDirty(m);
+    }
+
+    /// <summary>Rebuild only the gore gorilla prefab with its gore textures and materials (every scene uses the prefab).</summary>
+    [MenuItem("Tools/Gorilla/Rebuild Gore Gorilla Only")]
+    public static void BuildNpcOnly()
+    {
+        AssetDatabase.Refresh();
+        s_FirstPersonLayer = EnsureLayer("FirstPersonBody");
+        s_MirrorLayer = EnsureLayer("MirrorBody");
+        s_GrabLayer = EnsureLayer("Grabbable");
+        ConfigureTextures();
+        s_NpcPrefab = BuildNPC(CreateBodyMaterials());
+        AssetDatabase.SaveAssets();
+        Debug.Log("[GorillaSetup] gore gorilla rebuilt");
     }
 
     // ------------------------------------------------------------------ textures / materials
@@ -62,6 +96,22 @@ public static class GorillaSetup
         Tune("Ape_Wound_Neck_N.png", ti => { ti.textureType = TextureImporterType.NormalMap; ti.maxTextureSize = 1024; });
         Tune("Ape_Wound_Arm_N.png", ti => { ti.textureType = TextureImporterType.NormalMap; ti.maxTextureSize = 1024; });
         Tune("Ape_Gore_Bone.png", ti => { ti.sRGBTexture = true; ti.maxTextureSize = 512; });
+        // torn-in-half cross-section, organs and tissue strings (Ape_PlayerModel/gore_tex/make_gore_tex.py)
+        Tune("Ape_Wound_Torso.png", ti => { ti.sRGBTexture = true; ti.maxTextureSize = 1024; ti.alphaSource = TextureImporterAlphaSource.FromInput; });
+        Tune("Ape_Wound_Torso_N.png", ti => { ti.textureType = TextureImporterType.NormalMap; ti.maxTextureSize = 1024; });
+        Tune("Ape_Wound_Torso_H.png", ti =>
+        {
+            ti.sRGBTexture = false;
+            ti.isReadable = true;                      // the game reads it to make the cut faces lumpy
+            ti.mipmapEnabled = false;
+            ti.textureCompression = TextureImporterCompression.Uncompressed;
+            ti.maxTextureSize = 128;
+        });
+        foreach (var o in new[] { "Heart", "Lung", "Liver", "Kidney", "Stomach", "Gut" })
+            Tune("Gore_Organ_" + o + ".png", ti => { ti.sRGBTexture = true; ti.maxTextureSize = 256; ti.alphaSource = TextureImporterAlphaSource.FromInput; });
+        Tune("Gore_Tissue_N.png", ti => { ti.textureType = TextureImporterType.NormalMap; ti.maxTextureSize = 256; });
+        Tune("Gore_Fiber.png", ti => { ti.sRGBTexture = true; ti.maxTextureSize = 256; ti.alphaSource = TextureImporterAlphaSource.FromInput; });
+        Tune("Gore_Fiber_N.png", ti => { ti.textureType = TextureImporterType.NormalMap; ti.maxTextureSize = 256; });
     }
 
     static void Tune(string file, System.Action<TextureImporter> edit)
@@ -255,6 +305,27 @@ public static class GorillaSetup
             role.monsterDrivers = new Behaviour[] { mAvatar, mMirror };
             role.monsterModels = new[] { mModel, mCopy };
         }
+        var forms = new System.Collections.Generic.List<PlayerRole.Form>();     // the monsters you can buy
+        for (int k = 1; k < MonsterKinds.Count; k++)
+        {
+            var asset = MonsterSetup.Asset(k);
+            if (!asset) { forms.Add(null); continue; }
+            var fModel = AddModel(asset, MonsterKinds.Names[k] + " Body", root.transform, s_FirstPersonLayer);
+            var fCopy = AddModel(asset, MonsterKinds.Names[k] + " Mirror Body", root.transform, s_MirrorLayer);
+            var fMirror = root.AddComponent<ApeMirrorBody>();
+            fMirror.source = fModel.transform;
+            fMirror.copy = fCopy.transform;
+            var fAvatar = root.AddComponent<ApeAvatar>();
+            fAvatar.model = fModel.transform;
+            fAvatar.head = head;
+            fAvatar.leftHand = leftHand;
+            fAvatar.rightHand = rightHand;
+            fAvatar.maxArmStretch = 2.0f;
+            var arms = MonsterSetup.Weapons(fModel);
+            MonsterSetup.Weapons(fCopy, arms);
+            forms.Add(new PlayerRole.Form { drivers = new Behaviour[] { fAvatar, fMirror }, models = new[] { fModel, fCopy }, arms = arms });
+        }
+        role.forms = forms.ToArray();
         var fur = root.AddComponent<ApeFurColor>();
         var furRenderers = new System.Collections.Generic.List<Renderer>();
         foreach (var m in new[] { model, mirrorCopy })
@@ -311,6 +382,16 @@ public static class GorillaSetup
             np.monsterAvatar = Body(mAsset, "MonsterModel");
             np.monsterAvatar.gameObject.SetActive(false);
         }
+        np.monsterForms = new ApeAvatar[MonsterKinds.Count - 1];               // the monsters you can buy
+        for (int k = 1; k < MonsterKinds.Count; k++)
+        {
+            var asset = MonsterSetup.Asset(k);
+            if (!asset) continue;
+            var a = Body(asset, MonsterKinds.Names[k]);
+            MonsterSetup.Weapons(a.gameObject);
+            a.gameObject.SetActive(false);
+            np.monsterForms[k - 1] = a;
+        }
         var fur = root.AddComponent<ApeFurColor>();
         var furRenderers = new System.Collections.Generic.List<Renderer>();
         foreach (var r in np.gorillaAvatar.GetComponentsInChildren<SkinnedMeshRenderer>(true))
@@ -328,6 +409,8 @@ public static class GorillaSetup
         veil.color = new Color(0.35f, 0f, 0f, 0.9f);
         EditorUtility.SetDirty(veil);
         np.deathMaterial = veil;
+        var voice = root.AddComponent<VoiceChat>();                          // their voice, from their head
+        voice.mouth = np.head;
 
         var prefab = PrefabUtility.SaveAsPrefabAsset(root, Root + "/NetPlayer.prefab");
         Object.DestroyImmediate(root);
@@ -348,6 +431,19 @@ public static class GorillaSetup
         return prefab;
     }
 
+    /// <summary>The mine's shared rules online (who breaks veins, who gets each piece); owned by the master client.</summary>
+    static GameObject BuildCaveNet()
+    {
+        var root = new GameObject("NetCave");
+        var no = root.AddComponent<Fusion.NetworkObject>();
+        no.Flags |= Fusion.NetworkObjectFlags.MasterClientObject;
+        root.AddComponent<CaveNet>();
+        var prefab = PrefabUtility.SaveAsPrefabAsset(root, Root + "/NetCave.prefab");
+        Object.DestroyImmediate(root);
+        RebuildNetworkPrefabs();
+        return prefab;
+    }
+
     // Fusion only spawns prefabs that are in its prefab table.
     static void RebuildNetworkPrefabs()
     {
@@ -363,6 +459,7 @@ public static class GorillaSetup
         var net = new GameObject("Network").AddComponent<GorillaNetwork>();
         net.playerPrefab = s_NetPlayer.GetComponent<Fusion.NetworkObject>();
         if (s_GameState) net.gameStatePrefab = s_GameState.GetComponent<Fusion.NetworkObject>();
+        if (s_CaveNet) net.caveNetPrefab = s_CaveNet.GetComponent<Fusion.NetworkObject>();
     }
 
     static GameObject AddModel(GameObject asset, string name, Transform parent, int layer)
@@ -710,6 +807,7 @@ public static class GorillaSetup
             var player = (GameObject)PrefabUtility.InstantiatePrefab(playerPrefab);
             player.transform.SetPositionAndRotation(pts.spawn + Vector3.up * 0.1f, Quaternion.LookRotation(Flat(pts.spawnLook - pts.spawn)));
         }
+        CaveSetup.Build(env, s_GrabLayer, s_OreLayer);                 // the mine, far below (walk in at the rock cave)
         new GameObject("Horror Ambience").AddComponent<HorrorAmbience>();
         AddNetwork();
         EditorSceneManager.SaveScene(scene, scenePath);
@@ -731,6 +829,9 @@ public static class GorillaSetup
         s_Computer = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/GorillaComputer.prefab");
         s_NetPlayer = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/NetPlayer.prefab");
         s_GameState = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/NetGameState.prefab");
+        s_OreLayer = EnsureLayer("Ore");
+        s_CaveNet = BuildCaveNet();
+        EnsureTextMaterial();
         BuildBigForestScene(AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/GorillaPlayer.prefab"), Root + "/GorillaBigForest.unity");
         AssetDatabase.SaveAssets();
     }
@@ -818,7 +919,35 @@ public static class GorillaSetup
         var bone = Flat("Ape_Gore_Bone", Color.white, 0.45f, "Ape_Gore_Bone.png");
         var tissue = Flat("Ape_Gore_Tissue", new Color(0.75f, 0.45f, 0.45f), 0.75f);
         var vessel = Flat("Ape_Gore_Vessel", new Color(0.32f, 0.01f, 0.02f), 0.85f);
-        var strand = Flat("Gore_Strand", new Color(0.42f, 0.02f, 0.03f), 0.85f);
+        Material Meat(string name, string albedo, string normal, Color tint, float bump, float wet)
+        {
+            var m = ShaderMat(name, "Gorilla/Meat");
+            m.SetTexture("_MainTex", LoadTex(albedo));
+            m.SetTexture("_BumpMap", normal != null ? LoadTex(normal) : null);
+            m.SetColor("_Color", tint);
+            m.SetFloat("_BumpScale", bump);
+            m.SetFloat("_Wet", wet);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+        var strand = Meat("Gore_Strand", "Gore_Fiber.png", "Gore_Fiber_N.png", new Color(0.42f, 0.02f, 0.03f), 0.8f, 0.92f);
+        var cutFace = Meat("Gore_CutFace", "Ape_Wound_Torso.png", "Ape_Wound_Torso_N.png", Color.white, 1.1f, 0.92f);
+        var organMats = new[]
+        {
+            Meat("Gore_Heart", "Gore_Organ_Heart.png", "Gore_Tissue_N.png", Color.white, 0.8f, 0.92f),
+            Meat("Gore_Lung", "Gore_Organ_Lung.png", "Gore_Tissue_N.png", Color.white, 1.2f, 0.75f),
+            Meat("Gore_Liver", "Gore_Organ_Liver.png", "Gore_Tissue_N.png", Color.white, 0.5f, 0.95f),
+            Meat("Gore_Stomach", "Gore_Organ_Stomach.png", "Gore_Tissue_N.png", Color.white, 0.9f, 0.9f),
+            Meat("Gore_Kidney", "Gore_Organ_Kidney.png", "Gore_Tissue_N.png", Color.white, 0.6f, 0.9f),
+            Meat("Gore_Gut", "Gore_Organ_Gut.png", "Gore_Tissue_N.png", Color.white, 0.9f, 0.95f),
+        };
+        var fiberMats = new[]
+        {
+            Meat("Gore_Fiber_Muscle", "Gore_Fiber.png", "Gore_Fiber_N.png", new Color(0.56f, 0.06f, 0.07f), 1f, 0.85f),
+            Meat("Gore_Fiber_Fat", "Gore_Fiber.png", "Gore_Fiber_N.png", new Color(0.92f, 0.78f, 0.5f), 1f, 0.72f),
+            Meat("Gore_Fiber_Membrane", "Gore_Fiber.png", "Gore_Fiber_N.png", new Color(0.86f, 0.56f, 0.55f), 0.6f, 0.95f),
+            strand,
+        };
         var drop = ShaderMat("Blood_Drop", "Legacy Shaders/Particles/Alpha Blended");
         drop.SetTexture("_MainTex", MakeTexture("Blood_Drop.png", 64, (u, v) =>
         {
@@ -895,6 +1024,10 @@ public static class GorillaSetup
         npc.strandMaterial = strand;
         npc.chunkMaterial = chunk;
         npc.boneMaterial = bone;
+        npc.cutFaceMaterial = cutFace;
+        npc.cutFaceRelief = LoadTex("Ape_Wound_Torso_H.png");
+        npc.organMaterials = organMats;
+        npc.fiberMaterials = fiberMats;
         npc.bloodHitLayers = ~((1 << IgnoreRaycast) | (1 << s_GrabLayer) | (1 << s_FirstPersonLayer) | (1 << s_MirrorLayer));
 
         Body(head, 4f, false);
@@ -997,9 +1130,12 @@ public static class GorillaSetup
         gs.kind = NpcGoreSpot.Kind.Guts;
         gs.npc = npc;
         gs.radius = 0.07f;
-        var guts = ShaderMat("Gore_Guts", "Standard");
-        guts.SetColor("_Color", new Color(0.72f, 0.33f, 0.32f));
-        guts.SetFloat("_Glossiness", 0.86f);
+        var guts = ShaderMat("Gore_Guts", "Gorilla/Meat");
+        guts.SetTexture("_MainTex", LoadTex("Gore_Organ_Gut.png"));
+        guts.SetTexture("_BumpMap", LoadTex("Gore_Tissue_N.png"));
+        guts.SetColor("_Color", Color.white);
+        guts.SetFloat("_BumpScale", 0.9f);
+        guts.SetFloat("_Wet", 0.95f);
         EditorUtility.SetDirty(guts);
         gs.eyeMaterial = guts;
         // the whole body: both hands on it, pull them apart and it tears in half

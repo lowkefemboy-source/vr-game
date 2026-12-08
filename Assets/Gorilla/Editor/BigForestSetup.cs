@@ -59,32 +59,17 @@ public static class BigForestSetup
         var spec = new Dictionary<string, MatSpec>();
         foreach (var s in specs) spec[s.name] = s;
 
-        string path = Dir + "/BigForest.fbx";
-        var mi = (ModelImporter)AssetImporter.GetAtPath(path);
-        mi.globalScale = 1f;
-        mi.importAnimation = false;
-        mi.animationType = ModelImporterAnimationType.None;
-        mi.importCameras = false;
-        mi.importLights = false;
-        mi.importNormals = ModelImporterNormals.Import;
-        mi.generateSecondaryUV = true;
-        mi.secondaryUVHardAngle = 88f;
-        mi.secondaryUVPackMargin = 4f;
-        mi.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
-        foreach (var kv in mats) mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), kv.Key), kv.Value);
-        mi.SaveAndReimport();
-
-        var go = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(path));
-        PrefabUtility.UnpackPrefabInstance(go, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
-        go.name = "Big Forest";
-        go.transform.SetParent(parent, false);
+        var go = Import(Dir + "/BigForest.fbx", mats, true, parent, "Big Forest");
+        var under = File.Exists(Dir + "/BigForest_Undergrowth.fbx") ? Import(Dir + "/BigForest_Undergrowth.fbx", mats, false, parent, "Undergrowth") : null;
 
         s_Marks = new Dictionary<string, Vector3>();
         var protos = new Dictionary<string, Proto>();
         var dead = new List<GameObject>();
-        foreach (var t in go.GetComponentsInChildren<Transform>(true))
+        var all = new List<Transform>(go.GetComponentsInChildren<Transform>(true));
+        if (under) all.AddRange(under.GetComponentsInChildren<Transform>(true));
+        foreach (var t in all)
         {
-            if (t == go.transform) continue;
+            if (t == go.transform || (under && t == under.transform)) continue;
             string n = t.name;
             var r = t.GetComponent<MeshRenderer>();
             if (!r)
@@ -109,12 +94,12 @@ public static class BigForestSetup
                 Object.DestroyImmediate(r);
                 t.gameObject.layer = IgnoreRaycast;
             }
-            else if (n.StartsWith("K_"))                     // undergrowth: probe-lit, gone beyond ~45 m
+            else if (n.StartsWith("K_"))                     // undergrowth: probe-lit, gone beyond ~40 m
             {
                 r.shadowCastingMode = ShadowCastingMode.Off;
                 r.lightProbeUsage = LightProbeUsage.BlendProbes;
                 var lg = t.gameObject.AddComponent<LODGroup>();
-                lg.SetLODs(new[] { new LOD(Mathf.Clamp01(lg.size / (2f * 45f)), new Renderer[] { r }) });
+                lg.SetLODs(new[] { new LOD(Mathf.Clamp01(lg.size / (2f * 40f)), new Renderer[] { r }) });
                 lg.fadeMode = LODFadeMode.None;
             }
             else if (n.StartsWith("W_") || n.StartsWith("X_"))  // water, light shafts
@@ -142,6 +127,7 @@ public static class BigForestSetup
         Atmosphere();
         Lights(parent);
         Probes(parent);
+        Motes(parent);
 
         var pt = new SchoolSetup.Points { ok = s_Marks.ContainsKey("SPAWN") };
         pt.spawn = Mark("SPAWN");
@@ -159,6 +145,43 @@ public static class BigForestSetup
     }
 
     static Vector3 Mark(string n) => s_Marks.TryGetValue(n, out var v) ? v : Vector3.zero;
+
+    /// <summary>A marker from the last Build (world position), for the mine's entrance.</summary>
+    public static bool TryMark(string n, out Vector3 p) => s_Marks.TryGetValue(n, out p);
+
+    /// <summary>Imports one of the forest FBX files with the forest materials (reimporting only when a setting
+    /// changed) and puts an unpacked copy in the scene.</summary>
+    static GameObject Import(string path, Dictionary<string, Material> mats, bool lightmapped, Transform parent, string name)
+    {
+        var mi = (ModelImporter)AssetImporter.GetAtPath(path);
+        bool changed = mi.globalScale != 1f || mi.importAnimation || mi.animationType != ModelImporterAnimationType.None || mi.importCameras ||
+                       mi.importLights || mi.importNormals != ModelImporterNormals.Import || mi.generateSecondaryUV != lightmapped ||
+                       mi.materialImportMode != ModelImporterMaterialImportMode.ImportViaMaterialDescription;
+        mi.globalScale = 1f;
+        mi.importAnimation = false;
+        mi.animationType = ModelImporterAnimationType.None;
+        mi.importCameras = false;
+        mi.importLights = false;
+        mi.importNormals = ModelImporterNormals.Import;
+        mi.generateSecondaryUV = lightmapped;
+        mi.secondaryUVHardAngle = 88f;
+        mi.secondaryUVPackMargin = 4f;
+        mi.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
+        var have = mi.GetExternalObjectMap();
+        foreach (var kv in mats)
+        {
+            var id = new AssetImporter.SourceAssetIdentifier(typeof(Material), kv.Key);
+            if (have.TryGetValue(id, out var cur) && cur == kv.Value) continue;
+            mi.AddRemap(id, kv.Value);
+            changed = true;
+        }
+        if (changed) mi.SaveAndReimport();
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+        PrefabUtility.UnpackPrefabInstance(go, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+        go.name = name;
+        go.transform.SetParent(parent, false);
+        return go;
+    }
 
     // ------------------------------------------------------------------ trees, rocks and logs
     static void PlaceInstances(Transform parent, Dictionary<string, Proto> protos)
@@ -279,20 +302,21 @@ public static class BigForestSetup
     static void Atmosphere()
     {
         var sky = Mat("Dusk_Sky", "Skybox/Procedural");
-        sky.SetFloat("_SunSize", 0.05f);
-        sky.SetFloat("_AtmosphereThickness", 1.4f);
-        sky.SetColor("_SkyTint", new Color(0.46f, 0.47f, 0.52f));
-        sky.SetColor("_GroundColor", new Color(0.2f, 0.19f, 0.18f));
-        sky.SetFloat("_Exposure", 0.75f);
+        sky.SetFloat("_SunSize", 0.045f);
+        sky.SetFloat("_SunSizeConvergence", 4f);
+        sky.SetFloat("_AtmosphereThickness", 1.25f);
+        sky.SetColor("_SkyTint", new Color(0.5f, 0.54f, 0.62f));
+        sky.SetColor("_GroundColor", new Color(0.3f, 0.32f, 0.35f));
+        sky.SetFloat("_Exposure", 0.95f);
         RenderSettings.skybox = sky;
         RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = new Color(0.3f, 0.32f, 0.37f);
-        RenderSettings.ambientEquatorColor = new Color(0.22f, 0.22f, 0.24f);
-        RenderSettings.ambientGroundColor = new Color(0.09f, 0.08f, 0.07f);
+        RenderSettings.ambientSkyColor = new Color(0.46f, 0.52f, 0.64f);
+        RenderSettings.ambientEquatorColor = new Color(0.34f, 0.36f, 0.38f);
+        RenderSettings.ambientGroundColor = new Color(0.16f, 0.15f, 0.12f);
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.ExponentialSquared;
-        RenderSettings.fogDensity = 0.021f;
-        RenderSettings.fogColor = new Color(0.36f, 0.37f, 0.4f);
+        RenderSettings.fogDensity = 0.0145f;
+        RenderSettings.fogColor = new Color(0.5f, 0.52f, 0.55f);
     }
 
     static void Lights(Transform parent)
@@ -301,11 +325,15 @@ public static class BigForestSetup
         root.SetParent(parent, false);
         if (s_Marks.TryGetValue("SUN_A", out var a) && s_Marks.TryGetValue("SUN_B", out var b))
         {
-            var sun = NewLight("Low Sun", root, a, LightType.Directional, new Color(1f, 0.72f, 0.48f), 1.2f, LightmapBakeType.Baked);
+            var sun = NewLight("Low Sun", root, a, LightType.Directional, new Color(1f, 0.68f, 0.42f), 1.75f, LightmapBakeType.Baked);
             sun.transform.rotation = Quaternion.LookRotation((b - a).normalized);
             sun.shadows = LightShadows.Soft;
             sun.shadowAngle = 2f;
             RenderSettings.sun = sun;
+            var air = root.gameObject.AddComponent<ForestAtmosphere>();      // the fog and sun glow the forest shaders use
+            air.towardSun = -(b - a).normalized;
+            air.baseHeight = Mark("SPAWN").y - 2f;
+            air.Apply();
         }
         if (s_Marks.TryGetValue("FIRE", out var fire))
         {
@@ -321,6 +349,68 @@ public static class BigForestSetup
             var l = NewLight("Cabin Lantern", root, lamp, LightType.Point, new Color(1f, 0.7f, 0.35f), 1.6f, LightmapBakeType.Baked);
             l.range = 6f;
         }
+    }
+
+    static void Motes(Transform parent)
+    {
+        var dot = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Gorilla/Model/textures/Blood_Drop.png");   // a soft white disc
+        var mat = Mat("Forest_Motes", "Legacy Shaders/Particles/Additive");
+        mat.SetTexture("_MainTex", dot);
+        mat.SetColor("_TintColor", new Color(0.5f, 0.5f, 0.5f, 0.5f));
+        EditorUtility.SetDirty(mat);
+        Vector3 spawn = Mark("SPAWN");
+        MoteCloud(parent, "Dust In The Light", spawn + Vector3.up * 3f, new Vector3(34f, 6f, 34f), 260, 0.015f, 0.04f,
+                  new Color(1f, 0.86f, 0.62f, 0.35f), 0.06f, 12f, mat, false);
+        MoteCloud(parent, "Fireflies", spawn + Vector3.up * 1.2f, new Vector3(60f, 2.5f, 60f), 70, 0.028f, 0.045f,
+                  new Color(0.78f, 1f, 0.42f, 0.9f), 0.25f, 7f, mat, true);
+        if (s_Marks.TryGetValue("FIRE", out var fire))
+            MoteCloud(parent, "Embers", fire + Vector3.up * 0.8f, new Vector3(0.8f, 1.2f, 0.8f), 40, 0.01f, 0.025f,
+                      new Color(1f, 0.5f, 0.15f, 1f), 0.5f, 2.5f, mat, false, 0.35f);
+    }
+
+    static void MoteCloud(Transform parent, string name, Vector3 center, Vector3 box, int max, float size0, float size1, Color color,
+                          float speed, float life, Material mat, bool blink, float rise = 0f)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(parent, false);
+        go.transform.position = center;
+        var ps = go.AddComponent<ParticleSystem>();
+        var main = ps.main;
+        main.loop = true;
+        main.prewarm = true;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(life * 0.7f, life);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0f, speed);
+        main.startSize = new ParticleSystem.MinMaxCurve(size0, size1);
+        main.startColor = color;
+        main.maxParticles = max;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.gravityModifier = -rise * 0.1f;
+        var em = ps.emission;
+        em.rateOverTime = max / life;
+        var sh = ps.shape;
+        sh.shapeType = ParticleSystemShapeType.Box;
+        sh.scale = box;
+        var noise = ps.noise;
+        noise.enabled = true;
+        noise.strength = speed * 2.5f;
+        noise.frequency = 0.25f;
+        noise.scrollSpeed = 0.15f;
+        var col = ps.colorOverLifetime;
+        col.enabled = true;
+        var g = new Gradient();
+        if (blink)
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                      new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.12f), new GradientAlphaKey(0.1f, 0.3f),
+                              new GradientAlphaKey(1f, 0.45f), new GradientAlphaKey(0f, 0.6f), new GradientAlphaKey(1f, 0.8f), new GradientAlphaKey(0f, 1f) });
+        else
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                      new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.25f), new GradientAlphaKey(1f, 0.75f), new GradientAlphaKey(0f, 1f) });
+        col.color = g;
+        var r = go.GetComponent<ParticleSystemRenderer>();
+        r.sharedMaterial = mat;
+        r.shadowCastingMode = ShadowCastingMode.Off;
+        r.receiveShadows = false;
+        r.maxParticleSize = 0.02f;
     }
 
     static Light NewLight(string name, Transform parent, Vector3 pos, LightType type, Color color, float intensity, LightmapBakeType bake)
@@ -385,6 +475,8 @@ public static class BigForestSetup
         ls.indirectSampleCount = 96;
         ls.environmentSampleCount = 64;
         ls.maxBounces = 2;
+        ls.indirectScale = 1.5f;                       // light bouncing round under the canopy, so the floor is not black
+        ls.albedoBoost = 1.25f;
         ls.ao = true;
         ls.aoMaxDistance = 1.2f;
         ls.aoExponentIndirect = 1f;
@@ -429,7 +521,8 @@ public static class BigForestSetup
         outTex.Apply();
         RenderTexture.active = null;
         Directory.CreateDirectory(Path.GetDirectoryName(path));
-        File.WriteAllBytes(path, outTex.EncodeToPNG());
+        try { File.WriteAllBytes(path, outTex.EncodeToPNG()); }
+        catch (IOException e) { Debug.LogWarning("[Preview] couldn't save " + path + " (is it open in another program?): " + e.Message); }   // only a picture: never stop the build for it
         Object.DestroyImmediate(cam.gameObject);
         Object.DestroyImmediate(rt);
         Object.DestroyImmediate(outTex);
@@ -477,6 +570,7 @@ public static class BigForestSetup
                 m.SetTexture("_Tex2", Tex(s.layers[2]));
                 m.SetTexture("_Tex3", Tex(s.layers[3]));
                 m.SetVector("_Tiles", new Vector4(s.tiles[0], s.tiles[1], s.tiles[2], s.tiles[3]));
+                m.SetColor("_Color", new Color(1.1f, 1.12f, 1.04f));     // a little lighter and greener than the raw textures
             }
             else if (s.shader == "foliage")
             {
@@ -484,6 +578,10 @@ public static class BigForestSetup
                 m.SetTexture("_MainTex", Tex(s.tex));
                 m.SetFloat("_Cutoff", 0.45f);
                 m.SetFloat("_Wind", s.name.Contains("Grass") ? 0.12f : s.name.Contains("Fern") ? 0.09f : s.name.Contains("Leaves") ? 0.11f : 0.07f);
+                bool low = s.name.Contains("Fern") || s.name.Contains("Grass");
+                m.SetFloat("_Transl", low ? 0.6f : s.name.Contains("Leaves") ? 1.1f : 0.9f);
+                m.SetFloat("_SunWrap", low ? 0.12f : 0.45f);
+                m.SetColor("_Color", s.name.Contains("Needles") ? new Color(1.12f, 1.14f, 1.08f) : low ? new Color(1.1f, 1.12f, 1.05f) : Color.white);
                 m.enableInstancing = true;
             }
             else if (s.shader == "shaft")
@@ -494,8 +592,14 @@ public static class BigForestSetup
             }
             else
             {
-                m = Mat(s.name, "Standard");
-                m.SetColor("_Color", color);
+                bool opaque = string.IsNullOrEmpty(s.mode) || s.mode == "opaque";
+                m = Mat(s.name, opaque ? "Gorilla/ForestLit" : "Standard");
+                if (opaque)
+                {
+                    m.SetTexture("_MossTex", Tex("Moss"));
+                    m.SetFloat("_Moss", MossOn(s.name));
+                }
+                m.SetColor("_Color", s.name == "M_Moss" ? new Color(0.8f, 0.85f, 0.74f) : color);   // the moss texture is too neon raw
                 m.SetFloat("_Glossiness", s.smooth);
                 m.SetFloat("_Metallic", s.metal);
                 var tex = Tex(s.tex);
@@ -526,6 +630,17 @@ public static class BigForestSetup
         }
         return res;
     }
+
+    /// <summary>How much moss grows on the upward faces of each material.</summary>
+    static float MossOn(string mat) => mat switch
+    {
+        "M_Rock" => 0.85f,
+        "M_DeadWood" => 0.6f,
+        "M_BarkFir" or "M_BarkGray" => 0.5f,
+        "M_BarkRed" => 0.45f,
+        "M_Planks" => 0.3f,
+        _ => 0f,
+    };
 
     static Material Mat(string name, string shader)
     {
