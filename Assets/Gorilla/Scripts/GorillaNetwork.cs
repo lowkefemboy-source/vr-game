@@ -80,7 +80,7 @@ public class GorillaNetwork : MonoBehaviour
     {
         m_Open = false;
         s_PendingUntil = 0f;
-        _ = JoinAsync(code);
+        _ = JoinAsync(code, code != null);
     }
 
     /// <summary>The room voted for another map: go there and into the same room (everyone in it does the same).</summary>
@@ -122,25 +122,52 @@ public class GorillaNetwork : MonoBehaviour
     {
         if (!m_Rejoin) return;
         m_Rejoin = false;
-        _ = JoinAsync(m_Code);
+        _ = JoinAsync(m_Code, false);
     }
 
-    async Task JoinAsync(string code)
+    /// <summary>Join a room. follow: a room code you typed may already be open in another map (your friends are
+    /// there): if it isn't open here, look in the other maps and go to theirs.</summary>
+    async Task JoinAsync(string code, bool follow)
     {
         if (m_Busy) return;
         m_Busy = true;
         await LeaveAsync();
         m_Code = code;
         Status = "CONNECTING...";
+        int map = SceneManager.GetActiveScene().buildIndex;
+        if (code != null && follow && !await TryRoom(code, map, false, true))
+        {
+            for (int m = 0; m < SceneManager.sceneCountInBuildSettings; m++)
+            {
+                if (m == map || !await TryRoom(code, m, false, false)) continue;
+                await LeaveAsync();                                         // found it: go to that map, then join there
+                m_Code = code;
+                m_Rejoin = true;
+                m_Busy = false;
+                Status = "GOING TO YOUR FRIENDS' MAP...";
+                SceneManager.LoadScene(m);
+                return;
+            }
+            await TryRoom(code, map, true, true);                             // nobody has it yet: make it here
+        }
+        else if (!m_InRoom) await TryRoom(code, map, true, true);
+        m_Busy = false;
+    }
+
+    /// <summary>One try at a room. create = make it if nobody's in it; spawn = put your player in (off when only looking).</summary>
+    async Task<bool> TryRoom(string code, int map, bool create, bool spawn)
+    {
         var go = new GameObject("Network Runner");
         DontDestroyOnLoad(go);
         m_Runner = go.AddComponent<NetworkRunner>();
         m_Runner.ProvideInput = false;
-        var spawner = go.AddComponent<NetPlayerSpawner>();
-        spawner.prefab = playerPrefab;
-        spawner.gameState = gameStatePrefab;
-        spawner.caveNet = caveNetPrefab;
-        int map = SceneManager.GetActiveScene().buildIndex;
+        if (spawn)
+        {
+            var spawner = go.AddComponent<NetPlayerSpawner>();
+            spawner.prefab = playerPrefab;
+            spawner.gameState = gameStatePrefab;
+            spawner.caveNet = caveNetPrefab;
+        }
         StartGameResult result = await m_Runner.StartGame(new StartGameArgs
         {
             GameMode = GameMode.Shared,
@@ -148,16 +175,20 @@ public class GorillaNetwork : MonoBehaviour
             IsVisible = code == null || m_Open,
             PlayerCount = maxPlayers,
             SessionProperties = new Dictionary<string, SessionProperty> { ["map"] = map },
+            EnableClientSessionCreation = create,
         });
         m_InRoom = result.Ok;
         if (!result.Ok)
         {
-            Status = "FAILED: " + result.ShutdownReason.ToString().ToUpper();
-            Debug.LogWarning("[GorillaNetwork] could not join: " + result.ShutdownReason + " " + result.ErrorMessage);
+            if (create)
+            {
+                Status = "FAILED: " + result.ShutdownReason.ToString().ToUpper();
+                Debug.LogWarning("[GorillaNetwork] could not join: " + result.ShutdownReason + " " + result.ErrorMessage);
+            }
             if (m_Runner) Destroy(m_Runner.gameObject);
             m_Runner = null;
         }
-        m_Busy = false;
+        return result.Ok;
     }
 
     async Task LeaveAsync()
