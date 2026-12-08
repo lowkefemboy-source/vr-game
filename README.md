@@ -47,8 +47,8 @@ Walk into the dark doorway at the back of the Big Forest's rock cave and you're 
 - **Saving:** progress is saved on the headset. The save is written whole each time, and only one player ever gets
   a piece of ore, so nothing can be copied.
 - **Monster lab:** life-size statues of the four monsters you can buy, and a touch board with a card for each.
-  BUY needs mine level 5 and the money; WEAR picks one you own; TRY 1 MIN lets anyone be that monster for a minute,
-  free. The computer's MONSTER page also switches between the monsters you own (OPTION 3).
+  BUY needs mine level 5 and the money; WEAR picks one you own. The computer's MONSTER page also switches between
+  the monsters you own (OPTION 3).
 
 ## The monsters
 
@@ -62,14 +62,6 @@ When you're the monster you can be the horned beast everyone has, or one you bou
 - **STALKER** (giant claws): a lean hunter in black shell armour with six glowing eyes. Fast swipes slice parts
   clean off; the claws still grab.
 The chainsaw and the drill replace a hand, so that hand can't grab. Other players see and hear your weapon running.
-
-## Owner menu (test tools)
-
-Hold **Y (left) and B (right) together for 2 seconds** to open or close it. The first time on a headset it asks for
-the PIN (**7319**, set at the top of `OwnerMenu.cs`); after that the headset is remembered (LOCK MENU forgets it).
-It gives money, the top mine level, the best gear, all four monsters, a backpack of diamonds, switches you between
-monster and gorilla and between monsters, and takes you into or out of the mine or back to the start.
-**To remove it, delete the folder `Assets/Gorilla/Scripts/Owner`.** Nothing else in the game uses it.
 
 ## Game modes (multiplayer)
 

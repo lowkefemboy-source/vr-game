@@ -455,6 +455,83 @@ public static class GorillaShots
         EditorApplication.Exit(0);
     }
 
+    /// <summary>A gorilla and QUAKE killed (head gone) and left to the ragdoll: before, falling, down, and back to
+    /// life. Physics is stepped by hand in the editor. Saves _ragdoll.png.</summary>
+    public static void RagdollShots()
+    {
+        string dir = ShotDir();
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        QualitySettings.SetQualityLevel(QuestQuality, true);
+        ShaderUtil.allowAsyncCompilation = false;
+        RenderSettings.ambientMode = AmbientMode.Flat;
+        RenderSettings.ambientLight = new Color(0.45f, 0.45f, 0.48f);
+        RenderSettings.skybox = null;
+        var key = new GameObject("Key").AddComponent<Light>();
+        key.type = LightType.Directional;
+        key.intensity = 1.1f;
+        key.shadows = LightShadows.Soft;
+        key.transform.rotation = Quaternion.Euler(50f, 160f, 0f);
+        var ground = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        ground.transform.position = new Vector3(0f, -0.5f, 0f);
+        ground.transform.localScale = new Vector3(30f, 1f, 30f);
+        ground.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find("Standard")) { color = new Color(0.32f, 0.3f, 0.27f) };
+        var cam = NewCamera(38f);
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = new Color(0.16f, 0.17f, 0.19f);
+        cam.transform.position = new Vector3(1.0f, 1.6f, -4.6f);
+        cam.transform.LookAt(new Vector3(1.0f, 0.45f, 0f));
+        var bodies = new List<(GameObject go, ApeAvatar av)>();
+        foreach (var (path, x, scale) in new[] { ("Assets/Gorilla/Model/Ape_PlayerModel.fbx", 0f, 0.66f), ("Assets/Gorilla/Model/Monsters/Monster_Hammer.fbx", 2.0f, 0.66f * 1.35f) })
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (!asset) continue;
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            go.transform.position = new Vector3(x, 0.05f, 0f);
+            go.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+            go.transform.localScale = Vector3.one * scale;
+            foreach (var t in go.GetComponentsInChildren<Transform>(true))
+                if (t.name == "head") t.localScale = Vector3.one * 0.001f;          // killed: the head is gone
+            var av = go.AddComponent<ApeAvatar>();
+            av.model = go.transform;
+            bodies.Add((go, av));
+        }
+        var tiles = new List<Texture2D>();
+        void Shot()
+        {
+            var frozen = new List<GameObject>();
+            foreach (var (go, _) in bodies)
+                foreach (var smr in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    var baked = new Mesh();
+                    smr.BakeMesh(baked, true);
+                    var copy = new GameObject("Frozen");
+                    copy.transform.SetPositionAndRotation(smr.transform.position, smr.transform.rotation);
+                    copy.AddComponent<MeshFilter>().sharedMesh = baked;
+                    copy.AddComponent<MeshRenderer>().sharedMaterials = smr.sharedMaterials;
+                    frozen.Add(copy);
+                    smr.enabled = false;
+                }
+            tiles.Add(Grab(cam, 640, 400));
+            foreach (var f in frozen) Object.DestroyImmediate(f);
+            foreach (var (go, _) in bodies)
+                foreach (var smr in go.GetComponentsInChildren<SkinnedMeshRenderer>(true)) smr.enabled = true;
+        }
+        Shot();
+        Physics.simulationMode = SimulationMode.Script;
+        var rags = new List<Ragdoll>();
+        foreach (var (go, av) in bodies) rags.Add(Ragdoll.Begin(av, new Vector3(0.3f, 1.1f, 1.8f), null));
+        for (int i = 0; i < 24; i++) Physics.Simulate(1f / 60f);
+        Shot();
+        for (int i = 0; i < 120; i++) Physics.Simulate(1f / 60f);
+        Shot();
+        foreach (var r in rags) if (r) r.Stop();
+        Shot();
+        Physics.simulationMode = SimulationMode.FixedUpdate;
+        Save(dir + Tag + "_ragdoll.png", tiles, 2);
+        Debug.Log("[GorillaShots] ragdoll saved to " + dir);
+        EditorApplication.Exit(0);
+    }
+
     public static void MapShots()
     {
         string dir = ShotDir();
@@ -791,7 +868,7 @@ public static class GorillaShots
                     foreach (var n in world.nodes) if (n.Broken) still++;
                     Check(still == 0, "mined-out veins grow back (" + still + " still mined out)");
                     world.SetInside(false);
-                    // the monster lab: buying needs level 5 and the money, trying is free, you only wear what you own
+                    // the monster lab: buying needs level 5 and the money, you only wear what you own
                     var role = PlayerRole.Local;
                     Check(CaveSave.WhyNotMonster(2).StartsWith("NEEDS LEVEL") && !CaveSave.BuyMonster(2), "a monster can't be bought before level 5");
                     CaveSave.GiveForTest(60000);
@@ -800,11 +877,7 @@ public static class GorillaShots
                     Check(CaveSave.BuyMonster(2) && CaveSave.Money == m0 - MonsterKinds.Price[2] && CaveSave.OwnsMonster(2) && CaveSave.MonsterKind == 2 && !CaveSave.BuyMonster(2),
                           "QUAKE costs its price once, and you wear it");
                     Check(!CaveSave.SelectMonster(4) && CaveSave.SelectMonster(0) && CaveSave.MonsterKind == 0, "you can only wear monsters you own");
-                    if (role)
-                    {
-                        Check(role.Try(3) && role.Kind == 3 && role.isMonster, "trying BORER makes you BORER for a minute");
-                        Check(role.Wear(0) && role.TryingKind < 0 && !role.isMonster, "wearing one ends the try");
-                    }
+                    if (role) Check(role.Wear(2) && role.Kind == 2 && role.Wear(0) && role.Kind == 0, "wearing a monster you own makes it yours");
                     var lab = Object.FindAnyObjectByType<MonsterLab>(FindObjectsInactive.Include);
                     Check(lab && lab.statues != null && lab.statues.Length == MonsterKinds.Count, "the mine has its monster lab");
                     Check(!world.Inside && world.forestRoots[0].activeSelf, "coming out shows the forest again");

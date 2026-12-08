@@ -4,7 +4,7 @@ using UnityEngine.UI;
 /// <summary>
 /// The monster lab's touch board: a card for each monster (the beast everyone has, then RIPSAW, QUAKE, BORER and
 /// STALKER) with the monster itself turning on the card, its weapon, what it does and its price. BUY needs mine level 5
-/// and the money; WEAR picks one you own; TRY lets anyone be that monster for a minute, free.
+/// and the money; WEAR picks one you own.
 /// </summary>
 public class MonsterLab : CavePanel
 {
@@ -17,11 +17,11 @@ public class MonsterLab : CavePanel
     Image m_Coin;
     readonly Image[] m_Lock = new Image[N], m_PriceIcon = new Image[N], m_Card = new Image[N];
     readonly Text[] m_Price = new Text[N];
-    readonly UiKey[] m_Main = new UiKey[N], m_Try = new UiKey[N];
+    readonly UiKey[] m_Main = new UiKey[N];
     readonly ScreenItem[] m_Item = new ScreenItem[N];
     string m_Note = "";
     Color m_NoteColor;
-    float m_NoteUntil, m_NextTick;
+    float m_NoteUntil;
 
     protected override void Build()
     {
@@ -44,8 +44,7 @@ public class MonsterLab : CavePanel
             MineUI.Txt(Root, MonsterKinds.Powers[k], x + 12f, y + 282f, cw - 24f, 54f, 17, MineUI.Dim, TextAnchor.MiddleCenter, true);
             m_PriceIcon[k] = MineUI.Img(Root, "Coin", 0f, y + 344f, 34f, 34f, Color.white);
             m_Price[k] = MineUI.Txt(Root, "", x, y + 338f, cw, 44f, 28, MineUI.Good, TextAnchor.MiddleCenter);
-            m_Main[k] = Button(Root, (k == 0 ? "WEAR" : "BUY") + k, "", x + 14f, y + 386f, cw - 28f, 52f, MineUI.Green, null, 22);
-            if (k > 0) m_Try[k] = Button(Root, "TRY" + k, "TRY 1 MIN FREE", x + 14f, y + 442f, cw - 28f, 36f, MineUI.Blue, null, 18);
+            m_Main[k] = Button(Root, (k == 0 ? "WEAR" : "BUY") + k, "", x + 14f, y + 400f, cw - 28f, 64f, MineUI.Green, null, 24);
         }
     }
 
@@ -53,9 +52,7 @@ public class MonsterLab : CavePanel
     {
         MineUI.Set(m_Money, MineUI.Money(CaveSave.Money), MineUI.Gold);
         MineUI.IconBefore(m_Coin, m_Money);
-        var role = PlayerRole.Local;
         int wearing = CaveSave.MonsterKind;
-        int trying = role ? role.TryingKind : -1;
         for (int k = 0; k < N; k++)
         {
             if (statues != null && k < statues.Length && statues[k] && m_Item[k])
@@ -82,15 +79,9 @@ public class MonsterLab : CavePanel
                 m_Main[k].Show(why == "" ? MineUI.Green : MineUI.Gray,
                                locked ? "NEEDS LEVEL " + CaveSave.MaxLevel : why == "" ? "BUY" : "NEED " + MineUI.Money(MonsterKinds.Price[k] - CaveSave.Money) + " MORE");
             }
-            if (m_Try[k])
-            {
-                m_Try[k].gameObject.SetActive(!owned);
-                m_Try[k].Show(trying == k ? MineUI.Amber : MineUI.Blue, trying == k ? "TRYING: " + Mathf.CeilToInt(role.TryLeft) + "s" : "TRY 1 MIN FREE");
-            }
         }
         if (m_Note.Length > 0) MineUI.Set(m_NoteText, m_Note, m_NoteColor);
-        else if (trying > 0) MineUI.Set(m_NoteText, "YOU ARE " + MonsterKinds.Names[trying] + " FOR " + Mathf.CeilToInt(role.TryLeft) + "s", MineUI.Amber);
-        else MineUI.Set(m_NoteText, CaveSave.Level < CaveSave.MaxLevel ? "LEVEL " + CaveSave.MaxLevel + " UNLOCKS BUYING. TRY ANY FOR FREE!" : "PICK YOUR MONSTER", MineUI.Dim);
+        else MineUI.Set(m_NoteText, CaveSave.Level < CaveSave.MaxLevel ? "MINE LEVEL " + CaveSave.MaxLevel + " UNLOCKS THE MONSTERS" : "PICK YOUR MONSTER", MineUI.Dim);
     }
 
     public override void Press(string key)
@@ -115,23 +106,8 @@ public class MonsterLab : CavePanel
         {
             if (role && role.Wear(w)) Note("YOU WEAR " + MonsterKinds.Names[w] + (role.isMonster ? "" : " WHEN YOU'RE THE MONSTER"), MineUI.Good);
         }
-        else if (key.StartsWith("TRY") && int.TryParse(key.Substring(3), out int t))
-        {
-            if (role && role.Try(t))
-            {
-                CaveAudio.Play(CaveSound.Buy, transform.position + Vector3.up, 0.6f, 1.3f);
-                Note("YOU ARE " + MonsterKinds.Names[t] + " FOR A MINUTE! " + Hint(t), MineUI.Amber);
-            }
-            else
-            {
-                CaveAudio.Play(CaveSound.Nope, transform.position + Vector3.up);
-                Note("THE GAME MODE PICKS THE MONSTER: TRY IT WHEN YOU ARE ONE", MineUI.Bad);
-            }
-        }
         Redraw();
     }
-
-    static string Hint(int k) => k == 1 || k == 3 ? "HOLD THE TRIGGER" : k == 2 ? "PUNCH HARD" : "SWIPE FAST";
 
     void Note(string text, Color color)
     {
@@ -145,11 +121,6 @@ public class MonsterLab : CavePanel
         if (m_Note.Length > 0 && Time.time > m_NoteUntil)
         {
             m_Note = "";
-            Redraw();
-        }
-        else if (PlayerRole.Local && PlayerRole.Local.TryingKind >= 0 && Time.time >= m_NextTick)
-        {
-            m_NextTick = Time.time + 1f;
             Redraw();
         }
     }

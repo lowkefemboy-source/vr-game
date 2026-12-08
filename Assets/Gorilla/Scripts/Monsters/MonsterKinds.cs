@@ -1,11 +1,10 @@
 /// <summary>
 /// The monsters you can be. 0 is the horned beast everyone has; the other four are bought in the mine's monster
-/// lab (after level 5), each with its own body and one weapon. Any of them can be tried for a minute for free.
+/// lab (after level 5), each with its own body and one weapon.
 /// </summary>
 public static class MonsterKinds
 {
     public const int Count = 5;
-    public const float TrySeconds = 60f;
     public static readonly string[] Names = { "THE BEAST", "RIPSAW", "QUAKE", "BORER", "STALKER" };
     public static readonly string[] Weapons = { "CLAWS AND FISTS", "CHAINSAW ARM", "HAMMER FISTS", "DRILL ARM", "GIANT CLAWS" };
     public static readonly string[] Powers =

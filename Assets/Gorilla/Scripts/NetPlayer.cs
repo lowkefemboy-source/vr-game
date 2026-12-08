@@ -498,6 +498,34 @@ public class NetPlayer : NetworkBehaviour
         for (int bit = 1; bit <= 4; bit <<= 1)
             if ((added & bit) != 0 && (m_Predicted & bit) == 0)           // (whoever tore it off already saw it)
                 PartOff(bit, RippedBy, RippedHand, Crushed && bit == 1);
+        UpdateRagdoll(now);
+    }
+
+    Ragdoll m_Ragdoll;
+
+    // Everyone else sees a killed player's body drop limp, knocked away from whoever killed them, until they're back.
+    void UpdateRagdoll(byte now)
+    {
+        if (HasStateAuthority) return;                                     // your own death shows as the red veil
+        bool dead = (now & 1) != 0;
+        if (dead && !m_Ragdoll)
+        {
+            var av = Shown;
+            if (!av || !av.model) return;
+            Vector3 away = -av.model.forward;
+            foreach (var other in FindObjectsByType<NetPlayer>(FindObjectsSortMode.None))
+                if (other != this && other.Object && other.Object.IsValid && other.Object.StateAuthority == RippedBy)
+                    away = head.position - other.head.position;
+            away.y = 0f;
+            away = away.sqrMagnitude > 1e-4f ? away.normalized : Vector3.forward;
+            float s = IsMonster ? monsterScale : 1f;
+            m_Ragdoll = Ragdoll.Begin(av, (away * 1.8f + Vector3.up * 1.1f) * s, transform);
+        }
+        else if (!dead && m_Ragdoll)
+        {
+            m_Ragdoll.Stop();
+            m_Ragdoll = null;
+        }
     }
 
     void SetHidden(byte gone)

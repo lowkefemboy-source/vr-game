@@ -59,3 +59,7 @@ crashlytics-build.properties
 __pycache__/
 *.pyc
 Ape_PlayerModel/keyart/raw_*.png
+
+# The owner menu is only for testing on this PC: never on GitHub
+/Assets/Gorilla/Scripts/Owner/
+/Assets/Gorilla/Scripts/Owner.meta
