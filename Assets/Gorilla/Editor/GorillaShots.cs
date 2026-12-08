@@ -675,8 +675,24 @@ public static class GorillaShots
         {
             switch (s_TestStep)
             {
-                case 0:
+                case 0:                                                     // walk into the mine door like a player would
                     if (t < 1.5f || !world || !loco) return;
+                    CavePortal door = null;
+                    foreach (var p in Object.FindObjectsByType<CavePortal>()) if (p.intoCave) door = p;
+                    Check(door != null, "the Big Forest has a door into the mine");
+                    if (door)
+                    {
+                        Vector3 off = loco.head.position - loco.transform.position;
+                        loco.Teleport(door.transform.position - off);
+                    }
+                    s_TestStep = 100;
+                    s_TestAt = t;
+                    break;
+                case 100:
+                    if (t - s_TestAt < 2.5f) return;
+                    var fade = GameObject.Find("Cave Fade");
+                    Check(world.Inside, "walking into the door takes you into the mine");
+                    Check(!fade || !fade.GetComponent<Renderer>().enabled, "the screen fades back in after the door (no black)");
                     CaveSave.ResetForTest();
                     world.SetInside(true);
                     Check(world.Inside && !world.forestRoots[0].activeSelf, "going in hides the forest and shows the mine");
@@ -752,6 +768,9 @@ public static class GorillaShots
                     var gate = Object.FindObjectsByType<CaveGate>();
                     int open = 0;
                     foreach (var gt in gate) if (gt.level <= CaveSave.Level && !gt.blockers[0].enabled) open++;
+                    if (open < 1)
+                        Debug.Log("[CaveTest] gates seen " + gate.Length + " (all " + Object.FindObjectsByType<CaveGate>(FindObjectsInactive.Include).Length
+                                  + "), inside " + world.Inside + ", level " + CaveSave.Level);
                     Check(open >= 1, "level 2 opens the crystal caves gate");
                     // caught
                     CaveSave.AddToBag(Ore.Diamond, out _);

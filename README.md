@@ -63,6 +63,14 @@ When you're the monster you can be the horned beast everyone has, or one you bou
   clean off; the claws still grab.
 The chainsaw and the drill replace a hand, so that hand can't grab. Other players see and hear your weapon running.
 
+## Owner menu (test tools)
+
+Hold **Y (left) and B (right) together for 2 seconds** to open or close it. The first time on a headset it asks for
+the PIN (**7319**, set at the top of `OwnerMenu.cs`); after that the headset is remembered (LOCK MENU forgets it).
+It gives money, the top mine level, the best gear, all four monsters, a backpack of diamonds, switches you between
+monster and gorilla and between monsters, and takes you into or out of the mine or back to the start.
+**To remove it, delete the folder `Assets/Gorilla/Scripts/Owner`.** Nothing else in the game uses it.
+
 ## Game modes (multiplayer)
 
 The room votes on the computer: press a number on the MODE page and an option on the MAP page. The first vote starts

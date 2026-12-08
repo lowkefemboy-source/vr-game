@@ -231,6 +231,7 @@ public class CaveWorld : MonoBehaviour
 
     void Update()
     {
+        CavePortal.Heal();                                              // a door's fade can never stay stuck
         if (!m_Started) return;
         if (Authority)
         {

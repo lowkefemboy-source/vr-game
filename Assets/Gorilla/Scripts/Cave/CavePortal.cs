@@ -15,7 +15,10 @@ public class CavePortal : MonoBehaviour
     public Material fadeMaterial;
 
     static bool s_Busy;
-    static float s_Ready;
+    static float s_Ready, s_Since;
+    static int s_Trips;                  // goes up with every trip through a door
+    int m_SeenTrips = -1;
+    bool m_Armed;
     static GameObject s_Fade;
     static Material s_FadeMat;
 
@@ -33,13 +36,40 @@ public class CavePortal : MonoBehaviour
         if (s_Busy || Time.time < s_Ready || !m_Loco || !destination) return;
         if (CaveWorld.Instance && CaveWorld.Instance.Inside != !intoCave) return;   // only the door on your side works
         Vector3 local = transform.InverseTransformPoint(m_Loco.head.position);
-        if (Mathf.Abs(local.x) > size.x * 0.5f || Mathf.Abs(local.y) > size.y * 0.5f || Mathf.Abs(local.z) > size.z * 0.5f) return;
-        StartCoroutine(Go());
+        if (m_SeenTrips != s_Trips)                                      // you just came through a door: this one waits
+        {
+            m_SeenTrips = s_Trips;
+            m_Armed = false;
+        }
+        bool inside = Mathf.Abs(local.x) <= size.x * 0.5f && Mathf.Abs(local.y) <= size.y * 0.5f && Mathf.Abs(local.z) <= size.z * 0.5f;
+        if (!inside)
+        {
+            // it only works once you've been well clear of it (a metre past its edges), so arriving next to the way
+            // back out can never bounce you straight back
+            if (Mathf.Abs(local.x) > size.x * 0.5f + 1f || Mathf.Abs(local.y) > size.y * 0.5f + 1f || Mathf.Abs(local.z) > size.z * 0.5f + 1f)
+                m_Armed = true;
+            return;
+        }
+        if (!m_Armed) return;
+        // Run the fade on the mine itself: going in hides the forest (this door with it) and coming out hides the
+        // mine's insides, and a hidden door would stop its own fade half way, leaving you staring at black.
+        MonoBehaviour host = CaveWorld.Instance ? CaveWorld.Instance : (MonoBehaviour)this;
+        host.StartCoroutine(Go());
+    }
+
+    /// <summary>Safety net, called every frame by the mine: a fade that got stuck is cleared.</summary>
+    public static void Heal()
+    {
+        if (!s_Busy || Time.time - s_Since < 4f) return;
+        s_Busy = false;
+        s_Ready = Time.time + 1f;
+        if (s_Fade) SetFade(s_Fade.GetComponent<Renderer>(), 0f);
     }
 
     IEnumerator Go()
     {
         s_Busy = true;
+        s_Since = Time.time;
         var fade = Fade();
         for (float t = 0f; t < 1f; t += Time.deltaTime / 0.35f)
         {
@@ -51,6 +81,7 @@ public class CavePortal : MonoBehaviour
         Vector3 headOffset = m_Loco.head.position - m_Loco.transform.position;
         headOffset.y = 0f;
         m_Loco.Teleport(destination.position - headOffset);
+        s_Trips++;
         if (lookAt && m_Turn && m_Turn.trackingSpace)
         {
             Vector3 want = lookAt.position - destination.position;
